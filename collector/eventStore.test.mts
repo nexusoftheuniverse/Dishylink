@@ -74,6 +74,16 @@ describe("EventStore with a dish that has been up for days", () => {
   });
 });
 
+describe("EventStore.merge", () => {
+  it("tells a new event from a running one whose duration grew", () => {
+    const store = new EventStore(file);
+    const start = Date.now() - HOUR_MS;
+    expect(store.merge([event(start, { durationMs: 1_000 })])).toEqual({ added: 1, updated: 0 });
+    expect(store.merge([event(start, { durationMs: 6_000 })])).toEqual({ added: 0, updated: 1 });
+    expect(store.merge([event(start, { durationMs: 6_000 })])).toEqual({ added: 0, updated: 0 });
+  });
+});
+
 describe("EventStore.all enforces the window without a write", () => {
   // These must seed the file directly rather than upsert an already-old event:
   // upsert triggers flush, and flush prunes on the same cutoff, so writing an

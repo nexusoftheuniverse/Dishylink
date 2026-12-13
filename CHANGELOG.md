@@ -22,6 +22,13 @@ All notable changes to Dishylink are documented here.
 - The Starlink data usage chart labels its axis in the same units as its bars,
   so a light month no longer reads "0 GB" on every line.
 - The desktop app checks every request from its window before acting on it.
+- A Starlink router that isn't at 192.168.1.1 is found on its own. Router 4
+  has been seen at 192.168.2.1, and the official app lets the address be moved;
+  Dishylink now asks the router this computer's own address points at, instead
+  of waiting on a factory address nothing answers. Setting the address by hand
+  still works and still wins.
+- The event log lines in the app log mention only events seen for the first
+  time, not ones still in progress whose duration grew.
 - A dish that had been up for more than two days had its old events counted
   as new and the event log rewritten every ten seconds, for as long as it
   stayed up. Events older than the log keeps are now left alone.

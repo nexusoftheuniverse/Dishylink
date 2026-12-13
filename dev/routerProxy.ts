@@ -55,7 +55,8 @@ export function routerProxy(): Plugin {
     () =>
       Object.values(networkInterfaces())
         .flat()
-        .filter((entry) => entry && entry.family === "IPv6" && !entry.internal)
+        // IPv4 too: a router moved off 192.168.1.1 is found from it.
+        .filter((entry) => entry && !entry.internal)
         .map((entry) => entry!.address),
     readDevRouterAddress,
   );

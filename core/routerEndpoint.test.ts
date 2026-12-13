@@ -1,10 +1,12 @@
-import { describe, it, expect } from "vitest";
+import { describe, it, expect, vi } from "vitest";
 import {
   createRouterOrigins,
   expandIpv6,
   ROUTER_IPV4_ORIGIN,
   routerAddressesFrom,
   routerOriginsFrom,
+  ipv4RouterAddressesFrom,
+  EXPLORE_ATTEMPT_MS,
 } from "./routerEndpoint";
 
 // The addresses this machine actually held on 2026-08-04, on a Mini whose
@@ -114,6 +116,93 @@ describe("routerOriginsFrom", () => {
     expect(routerOriginsFrom([], "192.168.2")).toEqual([ROUTER_IPV4_ORIGIN]);
     expect(routerOriginsFrom([], "")).toEqual([ROUTER_IPV4_ORIGIN]);
     expect(routerOriginsFrom([], null)).toEqual([ROUTER_IPV4_ORIGIN]);
+  });
+});
+
+describe("finding a router moved off 192.168.1.1", () => {
+  it("derives the .1 of each private /24 this host is on", () => {
+    expect(ipv4RouterAddressesFrom(["192.168.2.37"])).toEqual(["192.168.2.1"]);
+    expect(ipv4RouterAddressesFrom(["10.0.5.20", "172.20.1.9"])).toEqual([
+      "10.0.5.1",
+      "172.20.1.1",
+    ]);
+  });
+
+  it("leaves out the factory address, the dish's network, public and odd addresses", () => {
+    expect(ipv4RouterAddressesFrom(["192.168.1.50"])).toEqual([]);
+    expect(ipv4RouterAddressesFrom(["192.168.100.20"])).toEqual([]);
+    expect(ipv4RouterAddressesFrom(["8.8.4.4", "172.32.0.5", "300.1.1.1", GLOBAL])).toEqual([]);
+    // A host that is itself the .1 is not its own router.
+    expect(ipv4RouterAddressesFrom(["192.168.2.1"])).toEqual([]);
+  });
+
+  it("keeps the factory address first on the factory network", () => {
+    expect(routerOriginsFrom(["192.168.1.50", "10.8.0.4"])).toEqual([
+      ROUTER_IPV4_ORIGIN,
+      "http://10.8.0.1:9001",
+    ]);
+  });
+
+  it("asks the router this host's address points at first, off the factory network", () => {
+    expect(routerOriginsFrom(["192.168.2.37", GLOBAL])).toEqual([
+      "http://192.168.2.1:9001",
+      ROUTER_IPV4_ORIGIN,
+      "http://[2605:59c1:19af:3710::1]:9001",
+    ]);
+  });
+
+  it("still lets a configured address replace everything", () => {
+    expect(routerOriginsFrom(["192.168.2.37"], "192.168.7.1")).toEqual(["http://192.168.7.1:9001"]);
+  });
+
+  it("finds a Router 4 at 192.168.2.1 where the factory address is silent", async () => {
+    const tried: string[] = [];
+    const origins = createRouterOrigins(() => ["192.168.2.37"]);
+    const answer = await origins.run(async (origin) => {
+      tried.push(origin);
+      if (origin === "http://192.168.2.1:9001") return "router 4";
+      return new Promise<string>(() => {}); // silent
+    });
+    expect(answer).toBe("router 4");
+    expect(tried).toEqual(["http://192.168.2.1:9001"]);
+    expect(origins.current).toBe("http://192.168.2.1:9001");
+  });
+
+  it("gives a silent derived address a second at most, then moves on", async () => {
+    vi.useFakeTimers();
+    try {
+      const tried: string[] = [];
+      // Behind another vendor's router at 192.168.0.1 that drops, not refuses.
+      const origins = createRouterOrigins(() => ["192.168.0.20"]);
+      const result = origins.run(async (origin) => {
+        tried.push(origin);
+        if (origin === ROUTER_IPV4_ORIGIN) return "starlink router upstream";
+        return new Promise<string>(() => {});
+      });
+      await vi.advanceTimersByTimeAsync(EXPLORE_ATTEMPT_MS);
+      await expect(result).resolves.toBe("starlink router upstream");
+      expect(tried).toEqual(["http://192.168.0.1:9001", ROUTER_IPV4_ORIGIN]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives a derived address that has answered its full time from then on", async () => {
+    vi.useFakeTimers();
+    try {
+      const origins = createRouterOrigins(() => ["192.168.2.37"]);
+      await origins.run(async () => "ok");
+      const slow = origins.run(
+        (origin) =>
+          new Promise<string>((resolve) =>
+            setTimeout(() => resolve(origin), 3 * EXPLORE_ATTEMPT_MS),
+          ),
+      );
+      await vi.advanceTimersByTimeAsync(3 * EXPLORE_ATTEMPT_MS);
+      await expect(slow).resolves.toBe("http://192.168.2.1:9001");
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
 

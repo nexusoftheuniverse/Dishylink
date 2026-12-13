@@ -70,6 +70,58 @@ export function routerAddressesFrom(ownIps: readonly string[]): string[] {
 }
 
 /**
+ * The router's likely IPv4 address on each private /24 this host sits in: the
+ * network's .1, which is where a Starlink router puts itself.
+ *
+ * The factory 192.168.1.1 is not every kit's address. Router 4 has been seen at
+ * 192.168.2.1, and the official app lets the subnet be moved. A host on the
+ * router's network got its own address from it, so that address already says
+ * where the router is, the same way an IPv6 prefix does (above). Measured
+ * 2026-12-13 on a Router 4 kit: default address silent, 192.168.2.1:9001 open
+ * and answering, host at 192.168.2.x.
+ *
+ * The dish's own network (192.168.100.0/24) is left out: its .1 is the dish,
+ * which serves a different port. The factory address is left out because it is
+ * always tried first anyway.
+ *
+ * Behind another vendor's router this names that router, and the one request
+ * aimed at its port 9001 is refused at once. That is the cost of finding a moved
+ * Starlink router without the user having to type its address, and it is paid
+ * only on a walk the factory address already failed.
+ */
+export function ipv4RouterAddressesFrom(ownIps: readonly string[]): string[] {
+  const seen = new Set<string>();
+  for (const ip of ownIps) {
+    const match = /^(\d{1,3})\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(ip);
+    if (!match) continue;
+    const [a, b, c] = match.slice(1, 4).map(Number);
+    if ([a, b, c].some((octet) => octet > 255)) continue;
+    const isPrivate = a === 10 || (a === 172 && b >= 16 && b <= 31) || (a === 192 && b === 168);
+    if (!isPrivate) continue;
+    if (a === 192 && b === 168 && c === 100) continue; // the dish's own network
+    const candidate = `${a}.${b}.${c}.1`;
+    if (candidate === ROUTER_LAN_ADDRESS || candidate === ip) continue;
+    seen.add(candidate);
+  }
+  return [...seen];
+}
+
+/** Whether this host has an address on the router's factory /24, 192.168.1.0. */
+function onFactoryNetwork(ownIps: readonly string[]): boolean {
+  const prefix = ROUTER_LAN_ADDRESS.slice(0, ROUTER_LAN_ADDRESS.lastIndexOf(".") + 1);
+  return ownIps.some((ip) => ip.startsWith(prefix) && /^\d+\.\d+\.\d+\.\d+$/.test(ip));
+}
+
+/**
+ * How long an address derived from this host's IPv4 gets before the next one is
+ * tried, until it has answered once. A Starlink router on the LAN answers in
+ * milliseconds; one that has not answered in a second is not there, and another
+ * vendor's router that drops the request instead of refusing it must not sit on
+ * the time the real router's attempt needs.
+ */
+export const EXPLORE_ATTEMPT_MS = 1_000;
+
+/**
  * Every origin worth trying, IPv4 first.
  *
  * The order is the guarantee against regression: on a setup where the router's
@@ -88,10 +140,16 @@ export function routerOriginsFrom(
 ): string[] {
   const configured = configuredAddress ? normalizeIpAddress(configuredAddress) : null;
   if (configured) return [originFor(configured, ROUTER_PORT)];
-  return [
-    ROUTER_IPV4_ORIGIN,
-    ...routerAddressesFrom(ownIps).map((address) => `http://[${address}]:${ROUTER_PORT}`),
-  ];
+  const derived = ipv4RouterAddressesFrom(ownIps).map((address) => originFor(address, ROUTER_PORT));
+  const ipv6 = routerAddressesFrom(ownIps).map((address) => `http://[${address}]:${ROUTER_PORT}`);
+  // On the factory network the factory address goes first, as it always has. Off
+  // it, the factory address is somewhere this host would have to route to — on a
+  // moved router's network it goes out to the internet and nothing answers, which
+  // spends the whole call — so the router this host's own address points at is
+  // asked first instead.
+  return onFactoryNetwork(ownIps)
+    ? [ROUTER_IPV4_ORIGIN, ...derived, ...ipv6]
+    : [...derived, ROUTER_IPV4_ORIGIN, ...ipv6];
 }
 
 /**
@@ -111,6 +169,18 @@ export function routerOriginsFrom(
  * a setting changed while this process runs has to take effect on the next
  * request, and the historian can run for weeks between restarts.
  */
+/** `promise`, or a rejection once `ms` have passed without it settling. The
+ *  attempt itself is left to its caller's own timeout. */
+function withinMs<T>(promise: Promise<T>, ms: number): Promise<T> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const timeout = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${ms} ms`)), ms);
+  });
+  // A late rejection from the abandoned attempt must not surface as unhandled.
+  promise.catch(() => {});
+  return Promise.race([promise, timeout]).finally(() => clearTimeout(timer));
+}
+
 export function createRouterOrigins(
   listOwnIps: () => readonly string[],
   readConfiguredAddress: () => string | null = () => null,
@@ -135,10 +205,17 @@ export function createRouterOrigins(
         preferred && candidates.includes(preferred)
           ? [preferred, ...candidates.filter((origin) => origin !== preferred)]
           : candidates;
+      const derived = new Set(
+        ipv4RouterAddressesFrom(listOwnIps()).map((address) => originFor(address, ROUTER_PORT)),
+      );
       let lastError: unknown;
       for (const origin of ordered) {
         try {
-          const result = await run(origin);
+          const attempt = run(origin);
+          const result =
+            derived.has(origin) && origin !== preferred && ordered.length > 1
+              ? await withinMs(attempt, EXPLORE_ATTEMPT_MS)
+              : await attempt;
           preferred = origin;
           return result;
         } catch (error) {

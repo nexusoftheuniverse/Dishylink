@@ -66,7 +66,19 @@ export class EventStore {
    * or changed, so a quiet poll costs no disk write.
    */
   upsert(incoming: StoredEvent[]): number {
-    let changed = 0;
+    const { added, updated } = this.merge(incoming);
+    return added + updated;
+  }
+
+  /**
+   * As `upsert`, telling events never seen before apart from known ones that
+   * changed. An event still running — an outage, a mesh change — grows its
+   * duration on every poll; that is an update, not news, and is not worth a log
+   * line every five seconds.
+   */
+  merge(incoming: StoredEvent[]): { added: number; updated: number } {
+    let added = 0;
+    let updated = 0;
     const cutoffMs = Date.now() - RETENTION_MS;
     for (const event of incoming) {
       // A dish that has been up for days still lists events older than this log
@@ -80,10 +92,11 @@ export class EventStore {
       const gainsDetails = existing && !existing.bandSwitch && event.bandSwitch;
       if (existing && existing.durationMs >= event.durationMs && !gainsDetails) continue;
       this.events.set(keyOf(event), event);
-      changed++;
+      if (existing) updated++;
+      else added++;
     }
-    if (changed > 0) this.flush();
-    return changed;
+    if (added + updated > 0) this.flush();
+    return { added, updated };
   }
 
   /**

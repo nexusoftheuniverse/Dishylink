@@ -214,7 +214,8 @@ const routerOrigins = createRouterOrigins(
     ...(identityFromEnv()?.ipAddresses ?? []),
     ...Object.values(networkInterfaces())
       .flat()
-      .filter((entry) => entry && entry.family === "IPv6" && !entry.internal)
+      // IPv4 too: a router moved off 192.168.1.1 is found from it.
+      .filter((entry) => entry && !entry.internal)
       .map((entry) => entry!.address),
   ],
   () => readConfiguredRouterAddress(),
@@ -1576,16 +1577,18 @@ async function poll(): Promise<void> {
 
   // The dish's event list rolls and resets on reboot; fold each poll's view
   // into the durable log while we still have it.
-  const newEvents = eventStore.upsert(decodeOutageEvents(history));
-  if (newEvents > 0) console.log(`[historian] recorded ${newEvents} event(s) from the dish log`);
+  // Logged only for events not seen before: one still running updates every poll.
+  const dishEvents = eventStore.merge(decodeOutageEvents(history));
+  if (dishEvents.added > 0)
+    console.log(`[historian] recorded ${dishEvents.added} new event(s) from the dish log`);
 
   // The router keeps its own event log (power cycles, band-switching, updates …)
   // in wifi_get_history — same rolling/reset behaviour, so persist it the same way.
   try {
     const wifiHistory = await getWifiHistory();
-    const newRouterEvents = eventStore.upsert(decodeWifiHistoryEvents(wifiHistory));
-    if (newRouterEvents > 0)
-      console.log(`[historian] recorded ${newRouterEvents} event(s) from the router log`);
+    const routerEvents = eventStore.merge(decodeWifiHistoryEvents(wifiHistory));
+    if (routerEvents.added > 0)
+      console.log(`[historian] recorded ${routerEvents.added} new event(s) from the router log`);
   } catch (error) {
     console.warn(`[historian] router history unreachable: ${(error as Error).message}`);
   }

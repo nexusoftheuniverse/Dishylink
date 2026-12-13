@@ -35,14 +35,15 @@ function dishOrigin(): string {
  *  build at a stand-in. Unset, the router is found by core/routerEndpoint. */
 const ROUTER_ORIGIN_OVERRIDE = process.env.ROUTER_ORIGIN ?? null;
 
-/** This host's own IPv6 addresses, which is where the router's are derived from.
+/** This host's own addresses, which is where the router's are derived from.
  *  Read per call rather than once: a laptop that joins a different network gets
  *  a different prefix, and a value cached at startup would outlive its network. */
 const routerOrigins = createRouterOrigins(
   () =>
     Object.values(networkInterfaces())
       .flat()
-      .filter((entry) => entry && entry.family === "IPv6" && !entry.internal)
+      // IPv4 too: a router moved off 192.168.1.1 is found from it.
+      .filter((entry) => entry && !entry.internal)
       .map((entry) => entry!.address),
   () => preferences().routerAddress,
 );
