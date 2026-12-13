@@ -272,6 +272,7 @@
     "factIdle": "ocioso · {{duration}}",
     "connectedTo": "Conectado a",
     "manufacturer": "Fabricante",
+    "model": "Modelo",
     "wired": "cabeado",
     "signalValue": "{{dbm}} dBm · {{quality}}",
     "snr": "Relação sinal-ruído",

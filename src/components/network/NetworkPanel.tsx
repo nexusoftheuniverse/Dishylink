@@ -5,6 +5,7 @@
 // a device, and hands off. The rows and both detail views live beside it.
 
 import { useCallback, useEffect, useMemo, useState } from "react";
+import { useDeviceIdentities } from "../../hooks/useDeviceIdentities";
 import { Trans, useTranslation } from "react-i18next";
 import {
   CLIENTS_POLL_MS,
@@ -126,6 +127,7 @@ function NetworkPanelBody({
   }, [network.clientsSource]);
 
   const devices = useMemo(() => network.clients.filter(isClientDevice), [network.clients]);
+  const identities = useDeviceIdentities();
   // The viewer's own device pins to the top (like the app), then by throughput.
   //
   // Ordered on the rates captured with the roster rather than the live ones: the
@@ -166,7 +168,7 @@ function NetworkPanelBody({
       const held = byKey.get(clientKey);
       byKey.set(clientKey, {
         clientKey,
-        name: displayName(client, t),
+        name: displayName(client, t, identities.get(client.ipAddress ?? "")),
         macAddress: client.macAddress ?? held?.macAddress ?? "",
         active: true,
         lastSeenMs: held?.lastSeenMs ?? 0,
@@ -174,7 +176,7 @@ function NetworkPanelBody({
       });
     }
     return [...byKey.values()];
-  }, [totals, devices, resolveMeterKey, t]);
+  }, [totals, devices, resolveMeterKey, t, identities]);
 
   if (network.routerReachable === null) {
     return <Loading message={t("settings.contactingRouter")} />;

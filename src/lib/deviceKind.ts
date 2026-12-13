@@ -9,7 +9,19 @@
 // random hostname) carries nothing and falls back to a generic glyph.
 
 export type DeviceKind =
-  "phone" | "laptop" | "desktop" | "tablet" | "watch" | "tv" | "console" | "light" | "unknown";
+  | "phone"
+  | "laptop"
+  | "desktop"
+  | "tablet"
+  | "watch"
+  | "tv"
+  | "console"
+  | "light"
+  | "printer"
+  | "speaker"
+  | "camera"
+  | "smartHome"
+  | "unknown";
 
 // Most-specific first — "Galaxy Watch"/"Galaxy Tab" must beat the "galaxy" phone
 // hint, "Apple TV" must beat "apple".
@@ -47,6 +59,27 @@ const KIND_RULES: { kind: DeviceKind; tokens: string[]; text: string[] }[] = [
       "smarttv",
       "google tv",
     ],
+  },
+  // Bose and HP's "Envy" stay out: both brands also make headphones and laptops.
+  {
+    kind: "printer",
+    tokens: ["printer", "officejet", "deskjet", "laserjet", "pixma", "ecotank"],
+    text: ["printer", "officejet", "deskjet", "laserjet", "pixma", "ecotank", "workforce"],
+  },
+  {
+    kind: "camera",
+    tokens: ["camera", "doorbell", "webcam", "ipcam"],
+    text: ["camera", "doorbell", "wyze", "arlo", "reolink", "blink"],
+  },
+  {
+    kind: "speaker",
+    tokens: ["speaker", "sonos", "echo", "homepod", "soundbar"],
+    text: ["sonos", "homepod", "soundbar", "echo dot", "echo-dot", "nest mini", "nest audio"],
+  },
+  {
+    kind: "smartHome",
+    tokens: ["plug", "thermostat", "outlet", "roomba", "vacuum", "garage"],
+    text: ["smart plug", "smartplug", "thermostat", "ecobee", "roomba", "myq", "esp_", "esp-"],
   },
   // Ahead of "console" — a rename like "Console Lamp" is a lamp near a console,
   // not the console itself.
@@ -118,7 +151,48 @@ const KIND_RULES: { kind: DeviceKind; tokens: string[]; text: string[] }[] = [
   },
 ];
 
-export function classifyDevice(name?: string): DeviceKind {
+/**
+ * Makers that build one kind of device, so the brand alone says what it is.
+ *
+ * Only single-purpose makers belong here. Apple, Samsung, Google, Amazon and HP
+ * build phones and laptops and speakers and TVs alike, so their brand says nothing
+ * about the shape and they are deliberately absent. Patterns match the whole
+ * maker name from the IEEE registry (public/oui.json), anchored so a short brand
+ * cannot claim an unrelated company ("tcl" is inside "NETCLEUS Systems").
+ */
+const VENDOR_RULES: { kind: DeviceKind; vendors: RegExp }[] = [
+  {
+    kind: "printer",
+    vendors:
+      /^(brother industries|seiko epson|canon\b|lexmark|xerox\b|kyocera document|ricoh company)/i,
+  },
+  {
+    kind: "camera",
+    vendors:
+      /^(wyze labs|arlo$|reolink|blink by amazon|hangzhou hikvision|zhejiang dahua|hangzhou ezviz|axis communications)/i,
+  },
+  { kind: "speaker", vendors: /^(sonos\b|bose$|sound united)/i },
+  {
+    kind: "tv",
+    vendors: /^(roku$|vizio$|tcl$|shenzhen tcl new|tcl king|hisense (visual|electric))/i,
+  },
+  { kind: "console", vendors: /^(sony interactive|nintendo co|valve$)/i },
+  { kind: "light", vendors: /^(signify$|philips lighting|govee$)/i },
+  {
+    kind: "smartHome",
+    vendors:
+      /^(espressif|tuya smart|lutron electronics|ecobee$|leviton manufacturing|chengdu meross|the chamberlain group|irobot$|beijing roborock|whirlpool$|ge appliances)/i,
+  },
+];
+
+/** The kind a single-purpose maker's name implies, or "unknown". */
+export function kindForVendor(vendor?: string): DeviceKind {
+  const name = (vendor ?? "").trim();
+  if (name === "") return "unknown";
+  return VENDOR_RULES.find((rule) => rule.vendors.test(name))?.kind ?? "unknown";
+}
+
+function kindForName(name?: string): DeviceKind {
   const raw = (name ?? "").toLowerCase().trim();
   if (raw === "") return "unknown";
   const tokens = new Set(raw.split(/[^a-z0-9]+/).filter(Boolean));
@@ -131,4 +205,26 @@ export function classifyDevice(name?: string): DeviceKind {
     }
   }
   return "unknown";
+}
+
+export interface DeviceKindHints {
+  /** What the device announced itself as on the local network (lib/deviceIdentity). */
+  announced?: DeviceKind;
+  /** Maker from the MAC address's registry entry (lib/macVendor). */
+  vendor?: string;
+}
+
+/**
+ * The device's kind, from the strongest signal that says anything.
+ *
+ * Its name comes first: a name the user typed is what they say it is, and a
+ * hostname with a type word in it ("Living-Room-TV") is the device saying so.
+ * Then what it announced on the network, which comes from the device itself.
+ * Then its maker, which is a guess, if a good one for a single-purpose brand.
+ */
+export function classifyDevice(name?: string, hints: DeviceKindHints = {}): DeviceKind {
+  const fromName = kindForName(name);
+  if (fromName !== "unknown") return fromName;
+  if (hints.announced && hints.announced !== "unknown") return hints.announced;
+  return kindForVendor(hints.vendor);
 }

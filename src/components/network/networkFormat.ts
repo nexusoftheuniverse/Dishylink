@@ -4,6 +4,7 @@
 // way rather than each deriving its own label.
 
 import type { TFunction } from "i18next";
+import { describeModel, type DeviceIdentity } from "../../lib/deviceIdentity";
 import { throughputMbps, type WifiClientJson } from "@core/dishClient";
 import { usageKey } from "@core/clientUsage";
 import type { TranslationKey } from "@core/i18n/resources";
@@ -107,9 +108,19 @@ export function isClientDevice(client: WifiClientJson): boolean {
   return !client.role || client.role === "CLIENT";
 }
 
-export function displayName(client: WifiClientJson, t: TFunction): string {
+/**
+ * A device's name: the user's own rename first, then the name the device announced
+ * on the network ("Living Room TV"), then the hostname the router reports, which
+ * is often a serial ("HP1F2E3D", "android-a1b2c3d4").
+ */
+export function displayName(
+  client: WifiClientJson,
+  t: TFunction,
+  announced?: DeviceIdentity,
+): string {
   return (
     client.givenName ||
+    announced?.name ||
     client.name ||
     client.ipAddress ||
     client.macAddress ||
@@ -117,11 +128,17 @@ export function displayName(client: WifiClientJson, t: TFunction): string {
   );
 }
 
-/** Subtitle line: hostname and/or derived vendor, de-duplicated. */
-export function deviceSubtitle(client: WifiClientJson, t: TFunction): string {
+/** Subtitle line: hostname and/or the model the device announced, else the vendor
+ *  derived from its MAC, de-duplicated. */
+export function deviceSubtitle(
+  client: WifiClientJson,
+  t: TFunction,
+  announced?: DeviceIdentity,
+): string {
   const parts: string[] = [];
-  if (client.name && client.name !== client.givenName) parts.push(client.name);
-  const vendor = vendorLabel(vendorForMac(client.macAddress), t);
+  if (client.name && client.name !== client.givenName && client.name !== announced?.name)
+    parts.push(client.name);
+  const vendor = describeModel(announced) ?? vendorLabel(vendorForMac(client.macAddress), t);
   // "Private" is a meaningful subtitle, not a missing brand — a device behind a
   // randomized MAC. Show it like the official app does rather than hiding it.
   if (vendor && !parts.includes(vendor)) parts.push(vendor);

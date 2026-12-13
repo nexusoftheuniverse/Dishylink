@@ -3,6 +3,7 @@
 // the row itself because the detail view shows the same subtitle.
 
 import type { ReactNode } from "react";
+import type { DeviceIdentity } from "../../lib/deviceIdentity";
 import type { TFunction } from "i18next";
 import type { WifiClientJson } from "@core/dishClient";
 import { deviceSubtitle } from "./networkFormat";
@@ -15,8 +16,9 @@ export function deviceRowSubtitle(
   client: WifiClientJson,
   isSelf: boolean,
   t: TFunction,
+  announced?: DeviceIdentity,
 ): ReactNode {
-  const base = deviceSubtitle(client, t);
+  const base = deviceSubtitle(client, t, announced);
   if (!isSelf) return base;
   const rest = base === t("network.unknownDevice") ? "" : ` · ${base}`;
   return (

@@ -5,6 +5,9 @@
 // disabled: / group-disabled: rather than a separate offline class.
 
 import { useTranslation } from "react-i18next";
+import { vendorForMac } from "../../lib/macVendor";
+import { announcedKind } from "../../lib/deviceIdentity";
+import { useDeviceIdentity } from "../../hooks/useDeviceIdentities";
 import type { WifiClientJson } from "@core/dishClient";
 import { matchesSelf } from "../../lib/selfIdentity";
 import type { SelfIdentity } from "../../lib/selfIdentity";
@@ -115,16 +118,24 @@ export function DeviceRow({
 }) {
   const { t } = useTranslation();
   const isSelf = matchesSelf(client, self);
-  const name = displayName(client, t);
+  const announced = useDeviceIdentity(client.ipAddress);
+  const name = displayName(client, t, announced);
   const meterIndicator = useMeterIndicators().get(usageKey(client.clientId, client.macAddress));
   return (
     <NetworkRow
       icon={<DeviceSignalIcon client={client} quality={signalQuality(client)} />}
       name={name}
       subIcon={
-        <DeviceTypeIcon kind={classifyDevice(name)} size={13} className='text-ink-secondary' />
+        <DeviceTypeIcon
+          kind={classifyDevice(name, {
+            announced: announcedKind(announced),
+            vendor: vendorForMac(client.macAddress),
+          })}
+          size={13}
+          className='text-ink-secondary'
+        />
       }
-      sub={deviceRowSubtitle(client, isSelf, t)}
+      sub={deviceRowSubtitle(client, isSelf, t, announced)}
       band={bandLabel(client)}
       paused={client.blocked}
       meterIndicator={meterIndicator}

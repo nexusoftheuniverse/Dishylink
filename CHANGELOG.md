@@ -23,6 +23,19 @@ All notable changes to Dishylink are documented here.
   so a light month no longer reads "0 GB" on every line.
 - The desktop app checks every request from its window before acting on it.
 
+### Knowing what each device is
+
+- Dishylink asks the devices on your network what they are, the same way your
+  phone finds a printer or a TV, and shows what they say. A Chromecast shows as
+  "Living Room TV · Chromecast", an Apple TV with its model, a printer with its
+  exact model. Your own renames always come first.
+- A device's details show its model when the device announced one.
+- New device types: printers, speakers, cameras and smart-home gadgets, each
+  with its own icon. When a device's name gives nothing away, its maker can:
+  Sonos is a speaker, Brother a printer, Wyze a camera.
+- This never asks the Starlink router anything; the devices answer for
+  themselves, and the app asks every fifteen minutes.
+
 ### Gentler on the router
 
 - The history recorder asks the router for its device list twice a second

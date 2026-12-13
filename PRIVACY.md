@@ -12,6 +12,12 @@ is written to local storage on your machine and is never transmitted
 anywhere. There is no backend, no analytics, and no telemetry collection by
 us. We do not see your data; we never receive it.
 
+To name the devices on your network, Dishylink also asks them what they are,
+using the same local announcements (Bonjour/mDNS and UPnP) your phone or
+computer uses to find a printer or a TV. That happens on your LAN every fifteen
+minutes; what the devices answer — names and models — stays on your machine
+like everything else.
+
 ## The optional "connect account" feature
 
 If you choose to sign in with your own Starlink account (the "Cloud account"

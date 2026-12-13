@@ -2,6 +2,7 @@
 // blocked one surfaces the account-required notice rather than a raw error.
 
 import { useState } from "react";
+import { useDeviceIdentity } from "../../hooks/useDeviceIdentities";
 import { useTranslation } from "react-i18next";
 import type { WifiClientJson } from "@core/dishClient";
 import { Input } from "@/components/ui/input";
@@ -123,10 +124,11 @@ export function DeviceNameEditor({
   onDone: () => void;
 }) {
   const { t } = useTranslation();
+  const announced = useDeviceIdentity(client.ipAddress);
   return (
     <NameEditorForm
-      currentName={displayName(client, t)}
-      initialName={client.givenName ?? client.name ?? ""}
+      currentName={displayName(client, t, announced)}
+      initialName={client.givenName ?? announced?.name ?? client.name ?? ""}
       placeholder={t("network.deviceNamePlaceholder")}
       extraValid={client.clientId !== undefined}
       onSave={(name) => onRename(client.clientId as number, name)}

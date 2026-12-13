@@ -2,6 +2,8 @@
 // and its throughput charts.
 
 import { useEffect, useState } from "react";
+import { announcedKind, describeModel } from "../../lib/deviceIdentity";
+import { useDeviceIdentity } from "../../hooks/useDeviceIdentities";
 import { useTranslation } from "react-i18next";
 import { throughputMbps, type WifiClientJson } from "@core/dishClient";
 import { usageKey, type ClientUsageTotal } from "@core/clientUsage";
@@ -92,6 +94,7 @@ export function DeviceDetail({
   onRename: (clientId: number, givenName: string) => Promise<void>;
 }) {
   const { t } = useTranslation();
+  const announced = useDeviceIdentity(client.ipAddress);
   const [editing, setEditing] = useState(false);
   const [editingMeter, setEditingMeter] = useState(false);
   const [pendingPaused, setPendingPaused] = useState<boolean | null>(null);
@@ -150,7 +153,7 @@ export function DeviceDetail({
   };
 
   const quality = signalQuality(client);
-  const name = displayName(client, t);
+  const name = displayName(client, t, announced);
   // Byte-delta rate, so the headline number matches a speed test instead of the
   // router's 60-second average of it. Falls back until the second reading lands.
   const liveRate =
@@ -166,6 +169,7 @@ export function DeviceDetail({
     client,
     quality,
     vendor: vendorLabel(vendorForMac(client.macAddress), t),
+    model: describeModel(announced),
     upstreamName,
     total,
     t,
@@ -180,7 +184,10 @@ export function DeviceDetail({
       <div className='mb-3.5 grid grid-cols-[1fr_auto_1fr] items-center gap-2.5'>
         <div className='flex min-w-0 items-center gap-2.5'>
           <DeviceTypeIcon
-            kind={classifyDevice(name)}
+            kind={classifyDevice(name, {
+              announced: announcedKind(announced),
+              vendor: vendorForMac(client.macAddress),
+            })}
             size={24}
             className='flex-none text-ink-secondary'
           />
@@ -190,7 +197,7 @@ export function DeviceDetail({
               {!editing && <RenameButton onClick={() => setEditing(true)} />}
             </div>
             <div className='text-[11.5px] font-medium text-muted-foreground'>
-              {deviceRowSubtitle(client, isThisDevice, t)}
+              {deviceRowSubtitle(client, isThisDevice, t, announced)}
             </div>
           </div>
         </div>

@@ -272,6 +272,7 @@
     "factIdle": "inactif · {{duration}}",
     "connectedTo": "Connecté à",
     "manufacturer": "Fabricant",
+    "model": "Modèle",
     "wired": "filaire",
     "signalValue": "{{dbm}} dBm · {{quality}}",
     "snr": "Rapport signal/bruit",

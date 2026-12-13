@@ -90,6 +90,7 @@ import { usageKey } from "../core/clientUsage.ts";
 import { AlertStore, type AlertEpisode } from "./alertStore.mts";
 import { AlertEngine, type AlertObservation, type AlertTransition } from "../core/alertEngine.ts";
 import { RouterPacer } from "./routerPacer.mts";
+import { DeviceIdentityStore, scanLan } from "./deviceDiscovery.mts";
 import { ObstructionStore, packCells } from "./obstructionStore.mts";
 
 /**
@@ -2035,6 +2036,11 @@ export function handleRequest(request: IncomingMessage, response: ServerResponse
     response.end(JSON.stringify({ ips, macs }));
     return;
   }
+  if (url.pathname === "/api/device-identities") {
+    response.setHeader("Content-Type", "application/json");
+    response.end(JSON.stringify({ identities: deviceIdentities.all() }));
+    return;
+  }
   if (url.pathname === "/api/health") {
     response.setHeader("Content-Type", "application/json");
     response.end(JSON.stringify({ ok: true, lastWrittenMinute: store.lastWrittenMinute }));
@@ -2085,6 +2091,26 @@ const pollClientsCycle = nonOverlapping(pollClients);
 const pollObstructionCycle = nonOverlapping(pollObstruction);
 
 /**
+ * What devices on the LAN say they are (deviceDiscovery.mts). Asked of the devices
+ * themselves, never of the router's management API, and only every fifteen
+ * minutes: a device's model does not change, and one that has just joined is
+ * named by the next scan.
+ */
+const DEVICE_SCAN_EVERY_MS = 15 * 60_000;
+/** Held back after start so the first scan does not land on top of startup's own work. */
+const FIRST_DEVICE_SCAN_DELAY_MS = 10_000;
+const deviceIdentities = new DeviceIdentityStore();
+async function scanDevices(): Promise<void> {
+  try {
+    const found = await scanLan();
+    deviceIdentities.update(found, Date.now());
+  } catch (error) {
+    console.error(`[historian] device scan failed: ${(error as Error).message}`);
+  }
+}
+const scanDevicesCycle = nonOverlapping(scanDevices);
+
+/**
  * Begin polling.
  *
  * Held back from module evaluation so an embedded host can wire its device
@@ -2108,6 +2134,10 @@ export function start(): void {
   void pollObstructionCycle();
   setInterval(() => void pollObstructionCycle(), 300_000);
   setInterval(recordClients, CLIENTS_RECORD_MS);
+  setTimeout(() => {
+    void scanDevicesCycle();
+    setInterval(() => void scanDevicesCycle(), DEVICE_SCAN_EVERY_MS);
+  }, FIRST_DEVICE_SCAN_DELAY_MS);
   setInterval(() => clientWindow.snapshot(), SNAPSHOT_EVERY_MS);
   setInterval(() => clientTotals.snapshot(), SNAPSHOT_EVERY_MS);
   setInterval(() => {

@@ -58,3 +58,43 @@ describe("classifyDevice", () => {
     expect(classifyDevice("5a:c9:44:00:00:00")).toBe("unknown");
   });
 });
+
+describe("classifyDevice with hints", () => {
+  it("reads the new kinds from names", () => {
+    expect(classifyDevice("HP OfficeJet Pro 9015")).toBe("printer");
+    expect(classifyDevice("Front Doorbell")).toBe("camera");
+    expect(classifyDevice("Kitchen Sonos")).toBe("speaker");
+    expect(classifyDevice("Hallway Thermostat")).toBe("smartHome");
+    expect(classifyDevice("ESP_3A1F2C")).toBe("smartHome");
+  });
+
+  it("falls back to what the device announced when its name says nothing", () => {
+    expect(classifyDevice("HP1F2E3D", { announced: "printer" })).toBe("printer");
+  });
+
+  it("falls back to a single-purpose maker when nothing else says anything", () => {
+    expect(classifyDevice("BRN30055C", { vendor: "Brother Industries" })).toBe("printer");
+    expect(classifyDevice(undefined, { vendor: "Sonos" })).toBe("speaker");
+    expect(classifyDevice("", { vendor: "Wyze Labs" })).toBe("camera");
+    expect(classifyDevice("", { vendor: "Roku" })).toBe("tv");
+    expect(classifyDevice("", { vendor: "Espressif" })).toBe("smartHome");
+    expect(classifyDevice("", { vendor: "Sony Interactive Entertainment" })).toBe("console");
+    expect(classifyDevice("", { vendor: "Signify" })).toBe("light");
+  });
+
+  it("lets a name, then an announcement, outrank the maker", () => {
+    expect(classifyDevice("Office Laptop", { vendor: "Espressif" })).toBe("laptop");
+    expect(classifyDevice("", { announced: "tv", vendor: "Espressif" })).toBe("tv");
+  });
+
+  it("guesses nothing from makers that build many kinds of device", () => {
+    for (const vendor of ["Apple", "SAMSUNG", "Google", "Amazon Technologies", "Hewlett Packard"])
+      expect(classifyDevice("", { vendor })).toBe("unknown");
+  });
+
+  it("does not let a short brand claim an unrelated maker", () => {
+    expect(classifyDevice("", { vendor: "NETCLEUS Systems" })).toBe("unknown");
+    expect(classifyDevice("", { vendor: "Bose" })).toBe("speaker");
+    expect(classifyDevice("", { vendor: "BOSER TECHNOLOGY CO." })).toBe("unknown");
+  });
+});

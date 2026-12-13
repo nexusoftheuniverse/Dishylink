@@ -272,6 +272,7 @@
     "factIdle": "inactivo · {{duration}}",
     "connectedTo": "Conectado a",
     "manufacturer": "Fabricante",
+    "model": "Modelo",
     "wired": "por cable",
     "signalValue": "{{dbm}} dBm · {{quality}}",
     "snr": "Relación señal/ruido",

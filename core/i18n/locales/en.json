@@ -266,6 +266,7 @@
     "factIdle": "idle · {{duration}}",
     "connectedTo": "Connected to",
     "manufacturer": "Manufacturer",
+    "model": "Model",
     "wired": "wired",
     "signalValue": "{{dbm}} dBm · {{quality}}",
     "snr": "Signal-to-noise",

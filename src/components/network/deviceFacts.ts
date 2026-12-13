@@ -21,6 +21,7 @@ export function buildDeviceFacts({
   client,
   quality,
   vendor,
+  model,
   upstreamName,
   total,
   t,
@@ -28,6 +29,8 @@ export function buildDeviceFacts({
   client: WifiClientJson;
   quality: SignalQuality | null;
   vendor?: string;
+  /** The model the device announced on the network (lib/deviceIdentity), if any. */
+  model?: string;
   /** Resolved name of the node this client is attached to. */
   upstreamName?: string;
   /** This device's monthly usage from the historian's odometer, if it has one. */
@@ -68,6 +71,8 @@ export function buildDeviceFacts({
     label: t("network.manufacturer"),
     value: vendor ?? t("common.unknownCapitalised"),
   });
+  // Only when the device said: a guess here would read as fact.
+  if (model) facts.push({ key: "model", label: t("network.model"), value: model });
   facts.push({ key: "connection", label: t("network.connection"), value: bandLabel(client) });
   if (quality) {
     facts.push({
