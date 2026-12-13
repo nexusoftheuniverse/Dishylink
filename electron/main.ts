@@ -18,7 +18,7 @@ import {
 } from "electron";
 import { fileURLToPath } from "node:url";
 import { dirname, join, resolve } from "node:path";
-import { appendFileSync, existsSync, mkdirSync, writeFileSync } from "node:fs";
+import { existsSync, writeFileSync } from "node:fs";
 import { registerAppProtocolScheme, handleAppProtocol, APP_ENTRY_URL } from "./appProtocol";
 import {
   startCollector,
@@ -58,6 +58,16 @@ import {
 } from "./throughputWidget";
 import { startUpdateChecks, updateState, onUpdateStateChanged } from "./updater";
 import { allowYoutubeEmbeds } from "./youtubeEmbed";
+import { RollingLog, teeConsole } from "./appLog";
+
+// Installed before anything else runs, so the recorder's messages and any early
+// fault land in the log file as well as the console (appLog.ts).
+const appLog = new RollingLog(() => join(app.getPath("logs"), "dishylink.log"));
+teeConsole(appLog);
+console.log(
+  `[main] Dishylink ${app.getVersion()} starting on ${process.platform} ${process.arch}` +
+    ` (Electron ${process.versions.electron})`,
+);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rendererRoot = join(here, "../dist");
@@ -107,19 +117,11 @@ function logFailure(kind: string, value: unknown): void {
     value instanceof Error
       ? `${(value as NodeJS.ErrnoException).code ?? ""} ${value.stack ?? value.message}`.trim()
       : String(value);
-  console.error(`[main] ${kind}: ${detail}`);
+  // Same failure every tick: print it once. The console is tee'd into the log
+  // file (appLog.ts), so this one line is what reaches it.
   if (detail === lastFailureLogged) return;
   lastFailureLogged = detail;
-  try {
-    const directory = app.getPath("logs");
-    mkdirSync(directory, { recursive: true });
-    appendFileSync(
-      join(directory, "main.log"),
-      `[${new Date().toISOString()}] ${kind}: ${detail}\n`,
-    );
-  } catch {
-    // Nowhere to write it is not itself worth bringing the app down for.
-  }
+  console.error(`[main] ${kind}: ${detail}`);
 }
 
 // Installing a handler replaces Electron's, which is what puts the box on
@@ -300,6 +302,13 @@ function createWindow(): void {
   mainWindow.on("page-title-updated", (event) => event.preventDefault());
   // Push notification and update state as the page loads, so both controls' first
   // paint is right.
+  // A window that crashes or whose bridge fails to load leaves no other trace.
+  mainWindow.webContents.on("render-process-gone", (_event, details) => {
+    console.error(`[window] renderer gone: ${details.reason} (exit code ${details.exitCode})`);
+  });
+  mainWindow.webContents.on("preload-error", (_event, preloadPath, error) => {
+    console.error(`[window] preload failed (${preloadPath}):`, error);
+  });
   mainWindow.webContents.on("did-finish-load", () => {
     publishNotificationState();
     publishUpdateState();
@@ -733,6 +742,16 @@ function registerHostHandlers(): void {
     if (!IS_MAC && mainWindow !== null && !mainWindow.isDestroyed()) {
       mainWindow.setTitleBarOverlay(titleBarOverlay(theme));
     }
+  });
+  // Errors from the window, into the same log as everything else. Checked and capped:
+  // whatever the renderer sends is a string at most, never trusted further.
+  ipcMain.on("log-window-error", (_event, message: unknown) => {
+    if (typeof message !== "string" || message.length === 0) return;
+    console.error(`[window] ${message.slice(0, 8_000)}`);
+  });
+  ipcMain.handle("get-log-tail", () => appLog.tail());
+  ipcMain.on("open-log-folder", () => {
+    void shell.openPath(dirname(appLog.path));
   });
   ipcMain.handle("get-dish-address", () => dishAddress());
   ipcMain.handle("set-dish-address", (_event, address: string | null): DishAddress | null => {

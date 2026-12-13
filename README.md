@@ -122,6 +122,10 @@ below as requiring an optional Starlink account connection:
   app settings is the only identity it has, and it refuses to pause anything
   until you have picked one.
 - **Copy debug data**: diagnostics + status + config as JSON, for bug reports.
+- **App log** (desktop app, Settings › App): copy the newest part of the app's
+  log, or open its folder (on Windows `%APPDATA%\Dishylink\logs`). It holds the
+  app's errors, the history recorder's messages and errors from the window, with
+  sign-in details scrubbed out.
 
 Content filtering is deliberately _not_ exposed: a bad write there can take the
 WiFi down until a physical reset.

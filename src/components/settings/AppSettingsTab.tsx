@@ -8,6 +8,7 @@
 // the method is the whole gate; the host's `platform` only words the copy.
 
 import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { actionButton } from "@/components/ui/action-button";
 import { useTranslation } from "react-i18next";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -359,6 +360,46 @@ function BadgeModeRow() {
   );
 }
 
+/**
+ * The desktop app's log file (electron/appLog.ts): copy its newest part to paste
+ * into a bug report, or open the folder holding the whole thing. Desktop only — a
+ * browser tab or the extension has no file, and the bridge is absent there.
+ */
+function LogRow() {
+  const { t } = useTranslation();
+  const [copyState, setCopyState] = useState<"idle" | "copied" | "failed">("idle");
+  const host = window.dishlink;
+  if (!host?.logTail || !host.openLogFolder) return null;
+  const { logTail, openLogFolder } = host;
+
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(await logTail());
+      setCopyState("copied");
+    } catch {
+      setCopyState("failed");
+    }
+    window.setTimeout(() => setCopyState("idle"), 2500);
+  };
+
+  return (
+    <SettingRow title={t("settings.appLog")} caption={t("settings.appLogDesc")}>
+      <div className='flex flex-none items-center gap-2'>
+        <button className={actionButton("subtle")} onClick={() => void copy()}>
+          {copyState === "copied"
+            ? t("settings.copied")
+            : copyState === "failed"
+              ? t("settings.copyFailed")
+              : t("settings.copyLog")}
+        </button>
+        <button className={actionButton("subtle")} onClick={() => openLogFolder()}>
+          {t("settings.openFolder")}
+        </button>
+      </div>
+    </SettingRow>
+  );
+}
+
 export function AppSettingsTab({ clients }: { clients: WifiClientJson[] }) {
   const { t } = useTranslation();
   const toolbarStyle = useSyncExternalStore(subscribeToToolbarStyle, readToolbarStyle);
@@ -439,6 +480,8 @@ export function AppSettingsTab({ clients }: { clients: WifiClientJson[] }) {
           </Select>
         </SettingRow>
       )}
+
+      <LogRow />
     </>
   );
 }

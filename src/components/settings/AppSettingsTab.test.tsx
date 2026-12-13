@@ -5,7 +5,10 @@ import { AppSettingsTab } from "./AppSettingsTab";
 import { setLocale } from "../../lib/locale";
 import { readTimeFormat } from "../../lib/timeFormat";
 
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  delete (window as { dishlink?: unknown }).dishlink;
+});
 
 beforeEach(() => {
   localStorage.clear();
@@ -46,5 +49,31 @@ describe("AppSettingsTab", () => {
 
     expect(readTimeFormat()).toBe("24h");
     await expect.element(page.getByText("24-hour", { exact: true })).toBeInTheDocument();
+  });
+
+  test("hides the app log row outside the desktop app", async () => {
+    render(<AppSettingsTab clients={[]} />);
+    await expect.element(page.getByText("App toolbar", { exact: true })).toBeInTheDocument();
+    expect(page.getByText("App log", { exact: true }).query()).toBeNull();
+  });
+
+  test("copies the log and opens its folder in the desktop app", async () => {
+    let opened = 0;
+    let copied = "";
+    Object.defineProperty(navigator, "clipboard", {
+      configurable: true,
+      value: { writeText: async (text: string) => void (copied = text) },
+    });
+    (window as { dishlink?: unknown }).dishlink = {
+      platform: "win32",
+      logTail: async () => "[2026-12-13T12:00:00.000Z] [historian] persisted 1 minute(s)\n",
+      openLogFolder: () => void (opened += 1),
+    };
+    render(<AppSettingsTab clients={[]} />);
+    await page.getByRole("button", { name: "Copy log" }).click();
+    await expect.element(page.getByText("Copied ✓", { exact: true })).toBeInTheDocument();
+    expect(copied).toContain("persisted 1 minute(s)");
+    await page.getByRole("button", { name: "Open folder" }).click();
+    expect(opened).toBe(1);
   });
 });

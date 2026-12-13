@@ -23,6 +23,16 @@ All notable changes to Dishylink are documented here.
   so a light month no longer reads "0 GB" on every line.
 - The desktop app checks every request from its window before acting on it.
 
+### An app log for bug reports
+
+- The desktop app keeps a log of its errors, the history recorder's messages,
+  and errors from its window, in one file. On Windows, where the recorder's
+  messages used to go nowhere, this is the first record of them.
+- Settings › App › App log copies the newest part, ready to paste into a bug
+  report, or opens the folder holding the whole file.
+- Sign-in details and tokens are scrubbed from every line before it is written.
+  The log is capped in size and keeps one older file.
+
 ### Knowing what each device is
 
 - Dishylink asks the devices on your network what they are, the same way your

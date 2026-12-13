@@ -5,6 +5,7 @@
 // that keeps recurring shows the user anything: a plain notice with a reload.
 
 import { Component, Fragment, type ErrorInfo, type ReactNode } from "react";
+import { reportWindowError } from "../../lib/errorReport";
 import i18n from "../../i18n";
 
 /** Silent remount attempts before giving up and showing the notice. */
@@ -37,6 +38,13 @@ export class RecoveringErrorBoundary extends Component<Props, State> {
     const now = Date.now();
     const failures = [...this.state.failures, now].filter((t) => now - t < CALM_MS);
     console.error("[dashboard] recovered from a render error", error, info.componentStack);
+    // Into the desktop app's log too: recovered or not, a render error is a bug,
+    // and the console is gone once the window closes.
+    reportWindowError(
+      error,
+      `render error${failures.length > RETRY_BUDGET ? " (recurring, notice shown)" : " (recovered)"}` +
+        `${info.componentStack ? ` in${info.componentStack.split("\n").slice(0, 6).join("\n")}` : ""}`,
+    );
     if (failures.length > RETRY_BUDGET) {
       // Recurring — stop remounting and leave the notice up.
       this.setState({ failures });

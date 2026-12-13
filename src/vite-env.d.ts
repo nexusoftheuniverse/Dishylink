@@ -28,6 +28,11 @@ interface Window {
     setLocale?: (locale: string) => void;
     // Recolors the window controls main draws over the top bar on Windows and Linux.
     setTitleBarTheme?: (theme: "dark" | "light") => void;
+    // The desktop app's log file: write a window error into it, read its newest
+    // part, or open the folder it is in.
+    logWindowError?: (message: string) => void;
+    logTail?: () => Promise<string>;
+    openLogFolder?: () => void;
     signIn: () => Promise<{ ok: boolean; message?: string }>;
     cloud: (request: {
       path: string;

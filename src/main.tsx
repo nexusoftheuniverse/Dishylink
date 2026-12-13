@@ -1,4 +1,5 @@
 import "./devMeasureGuard.ts";
+import { installWindowErrorReporting } from "./lib/errorReport";
 import "./i18n";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
@@ -22,6 +23,8 @@ if (desktop) {
   // The title bar is laid out per OS: macOS insets its traffic lights on the left,
   // Windows and Linux draw their window controls over the right (index.css).
   document.documentElement.dataset.platform = desktop.platform;
+  // Errors from this window go to the app's log file, for bug reports.
+  installWindowErrorReporting();
   // The desktop app's session lives in the main process, so its cloud calls and
   // its sign-in both go over the preload bridge — not to whatever origin served
   // this page. The extension binds its own pair here in the same way.

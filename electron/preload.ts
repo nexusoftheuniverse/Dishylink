@@ -39,6 +39,15 @@ contextBridge.exposeInMainWorld("dishlink", {
   setTitleBarTheme: (theme: "dark" | "light"): void => {
     ipcRenderer.send("set-title-bar-theme", theme);
   },
+  // The app's log file (electron/appLog.ts): errors from this window go into it,
+  // and Settings can copy its newest part or open its folder.
+  logWindowError: (message: string): void => {
+    ipcRenderer.send("log-window-error", message);
+  },
+  logTail: (): Promise<string> => ipcRenderer.invoke("get-log-tail"),
+  openLogFolder: (): void => {
+    ipcRenderer.send("open-log-folder");
+  },
   selfIdentity: (): Promise<HostNetworkIdentity> => ipcRenderer.invoke("get-self-identity"),
   // The roster entry this machine matched over the LAN, kept by main so the
   // self-pause refusal there still knows this device off that network.
