@@ -27,6 +27,7 @@ function stubDownload() {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (_url: string, init: { signal: AbortSignal }) => ({
+      ok: true,
       body: endlessBody(init.signal),
     })),
   );

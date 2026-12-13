@@ -12,7 +12,8 @@
 
 import { app } from "electron";
 import { join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { writeJsonAtomically } from "../collector/jsonLinesFile.mts";
 import { normalizeIpAddress } from "../core/ipAddress";
 import { isSupportedLocale, type SupportedLocale } from "../core/i18n/locale";
 
@@ -187,7 +188,11 @@ export function setPreference<K extends keyof Preferences>(key: K, value: Prefer
   const next = { ...preferences(), [key]: value };
   cached = next;
   try {
-    writeFileSync(file(), JSON.stringify(next, null, 2));
+    // Replaced atomically, like the recorder's own stores: this file is rewritten
+    // on every window move and resize, and a crash or power cut part-way through a
+    // plain write left it unparseable — which reset every setting, notifications
+    // included, on the next launch.
+    writeJsonAtomically(file(), next);
   } catch {
     // Non-fatal: the setting holds for this run and reverts on the next launch,
     // which is better than taking the app down over a settings write.

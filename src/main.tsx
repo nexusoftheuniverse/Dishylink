@@ -19,6 +19,9 @@ import { setLocaleHost } from "./lib/locale.ts";
 const desktop = window.dishlink;
 if (desktop) {
   document.documentElement.dataset.host = "electron";
+  // The title bar is laid out per OS: macOS insets its traffic lights on the left,
+  // Windows and Linux draw their window controls over the right (index.css).
+  document.documentElement.dataset.platform = desktop.platform;
   // The desktop app's session lives in the main process, so its cloud calls and
   // its sign-in both go over the preload bridge — not to whatever origin served
   // this page. The extension binds its own pair here in the same way.

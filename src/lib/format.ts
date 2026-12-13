@@ -6,11 +6,19 @@
 import type { TFunction } from "i18next";
 import type { TranslationKey } from "@core/i18n/resources";
 
+const THROUGHPUT_SCALES = [
+  { scale: 1e3, unit: "kbps", decimals: 0 },
+  { scale: 1e6, unit: "Mbps", decimals: 1 },
+] as const;
+
+/** A figure that rounds up to a thousand of its unit reads in the next one up,
+ *  as formatBytes does: 999,600 bps is "1.0 Mbps", not "1000 kbps". */
 export function formatThroughput(bitsPerSecond: number): { value: string; unit: string } {
-  if (bitsPerSecond >= 1_000_000_000)
-    return { value: (bitsPerSecond / 1e9).toFixed(2), unit: "Gbps" };
-  if (bitsPerSecond >= 1_000_000) return { value: (bitsPerSecond / 1e6).toFixed(1), unit: "Mbps" };
-  return { value: (bitsPerSecond / 1e3).toFixed(0), unit: "kbps" };
+  for (const { scale, unit, decimals } of THROUGHPUT_SCALES) {
+    const value = (bitsPerSecond / scale).toFixed(decimals);
+    if (Number(value) < 1000) return { value, unit };
+  }
+  return { value: (bitsPerSecond / 1e9).toFixed(2), unit: "Gbps" };
 }
 
 /** "268 kbps" / "1.5 Mbps" — value and unit as one label (tooltips, averages). */
@@ -35,12 +43,16 @@ export function formatUptime(uptimeSeconds: number, t: TFunction): string {
   return t("time.uptimeMinutes", { minutes, seconds: Math.floor(uptimeSeconds % 60) });
 }
 
+/** Rounded before it is split, so 119.7 s reads "2m 0s" rather than "1m 60s",
+ *  and 59.96 s rolls on to minutes rather than reading "60.0 s". */
 export function formatDurationMs(durationMs: number, t: TFunction): string {
-  if (durationMs < 1000) return `${Math.round(durationMs)} ms`;
-  if (durationMs < 60_000) return `${(durationMs / 1000).toFixed(1)} s`;
+  if (Math.round(durationMs) < 1000) return `${Math.round(durationMs)} ms`;
+  const tenths = Math.round(durationMs / 100);
+  if (tenths < 600) return `${(tenths / 10).toFixed(1)} s`;
+  const totalSeconds = Math.round(durationMs / 1000);
   return t("time.spanMinutesSeconds", {
-    minutes: Math.floor(durationMs / 60_000),
-    seconds: Math.round((durationMs % 60_000) / 1000),
+    minutes: Math.floor(totalSeconds / 60),
+    seconds: totalSeconds % 60,
   });
 }
 

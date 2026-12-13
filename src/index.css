@@ -358,10 +358,19 @@ body {
 
 /* ---------- desktop (Electron) title bar ---------- */
 
-/* The desktop window hides the macOS title-bar band (titleBarStyle hiddenInset), so the top bar reaches the window's top edge. Reserve room for the traffic lights, and make the bar draggable since there is no title bar left to grab */
+/* The desktop window hides its title bar, so the top bar reaches the window's top edge and is made draggable since there is no title bar left to grab */
 :root[data-host="electron"] header {
-  padding-left: 84px;
   -webkit-app-region: drag;
+}
+/* macOS (titleBarStyle hiddenInset) keeps its traffic lights at the left. */
+:root[data-host="electron"][data-platform="darwin"] header {
+  padding-left: 84px;
+}
+/* Windows and Linux draw the system's minimize/maximize/close over the right of the bar (titleBarOverlay in electron/main.ts); keep the bar's own controls clear of them. The env() values are the area the overlay leaves free, with a fallback the width of three caption buttons. */
+:root[data-host="electron"]:not([data-platform="darwin"]) header {
+  padding-right: calc(
+    100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100vw - 138px)) + 12px
+  );
 }
 :root[data-host="electron"] header button,
 :root[data-host="electron"] header a,

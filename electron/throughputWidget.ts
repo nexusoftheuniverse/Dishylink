@@ -4,7 +4,8 @@
 
 import { app, BrowserWindow, screen } from "electron";
 import { join } from "node:path";
-import { readFileSync, writeFileSync } from "node:fs";
+import { readFileSync } from "node:fs";
+import { writeJsonAtomically } from "../collector/jsonLinesFile.mts";
 
 // Pill styling.
 const PILL_PADDING_Y = 5;
@@ -94,7 +95,7 @@ function savePositionDebounced(): void {
     clampToScreen();
     const { x, y } = widget.getBounds();
     try {
-      writeFileSync(positionFile(), JSON.stringify({ x, y }));
+      writeJsonAtomically(positionFile(), { x, y });
     } catch {
       // Non-fatal.
     }

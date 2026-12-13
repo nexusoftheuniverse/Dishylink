@@ -149,6 +149,45 @@ process.on("uncaughtException", (error) => {
 const devServerUrl = process.env.VITE_DEV_SERVER_URL;
 
 let mainWindow: BrowserWindow | null = null;
+
+// macOS keeps its traffic lights inside the hidden title bar on its own. Windows and
+// Linux have no such inset: any titleBarStyle other than "default" makes the window
+// frameless there, so without an overlay the window had no minimize, maximize or
+// close buttons at all. The overlay draws the system's own controls over the top
+// bar, and the top bar leaves room for them (index.css).
+const IS_MAC = process.platform === "darwin";
+const TITLE_BAR_HEIGHT = 40;
+const TITLE_BAR_SYMBOLS = { dark: "#ffffff", light: "#1a1a1a" } as const;
+type TitleBarTheme = keyof typeof TITLE_BAR_SYMBOLS;
+// The app opens dark (App.tsx) until the window reports otherwise.
+let titleBarTheme: TitleBarTheme = "dark";
+
+function titleBarOverlay(theme: TitleBarTheme) {
+  return { color: "#00000000", symbolColor: TITLE_BAR_SYMBOLS[theme], height: TITLE_BAR_HEIGHT };
+}
+
+// Windows has no "open hidden" login item: openAsHidden and wasOpenedAtLogin are
+// macOS-only, so a login launch there used to open the full window on every boot.
+// The login entry carries this flag instead, and a launch that has it stays in the
+// tray. The same args must be passed when reading the entry back, or Windows looks
+// up a different one and the tray checkbox reads unticked.
+const LOGIN_LAUNCH_FLAG = "--hidden";
+const LOGIN_ITEM_ARGS = process.platform === "win32" ? [LOGIN_LAUNCH_FLAG] : [];
+
+function loginItemSettings() {
+  return app.getLoginItemSettings(
+    LOGIN_ITEM_ARGS.length > 0 ? { args: LOGIN_ITEM_ARGS } : undefined,
+  );
+}
+
+function setOpenAtLogin(openAtLogin: boolean): void {
+  app.setLoginItemSettings({ openAtLogin, openAsHidden: true, args: LOGIN_ITEM_ARGS });
+}
+
+/** Whether this launch came from the login item, on every platform. */
+function launchedAtLogin(): boolean {
+  return loginItemSettings().wasOpenedAtLogin === true || process.argv.includes(LOGIN_LAUNCH_FLAG);
+}
 let tray: Tray | null = null;
 
 const NOTIFY_ITEM_ID = "notify-alerts";
@@ -238,7 +277,9 @@ function createWindow(): void {
     minWidth: 800,
     minHeight: 700,
     title: t("desktop.windowTitle"),
-    titleBarStyle: "hiddenInset",
+    ...(IS_MAC
+      ? { titleBarStyle: "hiddenInset" as const }
+      : { titleBarStyle: "hidden" as const, titleBarOverlay: titleBarOverlay(titleBarTheme) }),
     show: false,
     // Matches index.css's dark --page. Electron's own default is white, which the
     // native close animation exposes as a flash — it composites over this color,
@@ -390,8 +431,8 @@ function buildTrayMenu(): Menu {
       // openAsHidden + the wasOpenedAtLogin check below start collection with no window.
       label: t("desktop.startAtLogin"),
       type: "checkbox",
-      checked: app.getLoginItemSettings().openAtLogin,
-      click: (item) => app.setLoginItemSettings({ openAtLogin: item.checked, openAsHidden: true }),
+      checked: loginItemSettings().openAtLogin,
+      click: (item) => setOpenAtLogin(item.checked),
     },
     { type: "separator" },
     { label: t("desktop.quit"), role: "quit" },
@@ -460,6 +501,10 @@ function throughputTick(): void {
   applyMenuBarThroughput();
 }
 
+function isRate(value: unknown): value is number {
+  return typeof value === "number" && Number.isFinite(value) && value >= 0;
+}
+
 /** Run the watchdog only while the readout is on; switching it off stops the poll too. */
 function updateThroughputWatchdog(): void {
   const shouldRun = MENU_BAR_THROUGHPUT_SUPPORTED && preferences().menuBarThroughput;
@@ -494,8 +539,19 @@ function configureLoginItem(): void {
     return;
   }
   const marker = join(app.getPath("userData"), ".setup-done");
-  if (existsSync(marker)) return;
-  app.setLoginItemSettings({ openAtLogin: true, openAsHidden: true });
+  if (existsSync(marker)) {
+    // An entry an earlier build registered on Windows has no flag, so it would keep
+    // opening the window at every boot; rewrite it with the flag, once.
+    if (
+      LOGIN_ITEM_ARGS.length > 0 &&
+      !loginItemSettings().openAtLogin &&
+      app.getLoginItemSettings().openAtLogin
+    ) {
+      setOpenAtLogin(true);
+    }
+    return;
+  }
+  setOpenAtLogin(true);
   try {
     writeFileSync(marker, new Date().toISOString());
   } catch {
@@ -510,25 +566,34 @@ function registerCloudHandlers(): void {
   ipcMain.handle("starlink-signin", (event) =>
     signIn(BrowserWindow.fromWebContents(event.sender) ?? undefined),
   );
-  ipcMain.handle(
-    "cloud-request",
-    async (
-      _event,
-      { path, method = "GET", body }: { path: string; method?: string; body?: unknown },
-    ) => {
-      // This bridge is for the cloud routes alone; it must not reach anything else.
-      if (!path.startsWith("/cloud/")) return { status: 404, body: { error: "not_found" } };
-      // Routed on pathname alone; the origin only makes the URL absolute. Nothing dials it.
-      const request = new Request(new URL(path, "http://desktop.invalid").toString(), {
-        method,
-        ...(body === undefined
-          ? {}
-          : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
-      });
-      const response = await handleCloudRequest(request);
-      return { status: response.status, body: await response.json() };
-    },
-  );
+  ipcMain.handle("cloud-request", async (_event, call: unknown) => {
+    const {
+      path,
+      method = "GET",
+      body,
+    } = (call ?? {}) as {
+      path?: unknown;
+      method?: unknown;
+      body?: unknown;
+    };
+    const notFound = { status: 404, body: { error: "not_found" } };
+    // Anything from the renderer is checked before it is trusted: a malformed call
+    // used to throw here rather than answer.
+    if (typeof path !== "string" || typeof method !== "string") return notFound;
+    // Routed on pathname alone; the origin only makes the URL absolute. Nothing dials it.
+    const url = new URL(path, "http://desktop.invalid");
+    // This bridge is for the cloud routes alone; it must not reach anything else.
+    // Checked after the URL resolves, so "/cloud/../api/…" cannot step out of it.
+    if (!url.pathname.startsWith("/cloud/")) return notFound;
+    const request = new Request(url.toString(), {
+      method,
+      ...(body === undefined
+        ? {}
+        : { headers: { "content-type": "application/json" }, body: JSON.stringify(body) }),
+    });
+    const response = await handleCloudRequest(request);
+    return { status: response.status, body: await response.json() };
+  });
 }
 
 /** Why the OS won't post, phrased for the person who clicked enable. An unsigned dev
@@ -660,6 +725,15 @@ function registerHostHandlers(): void {
     setPreference("routerAddress", normalized);
     return routerAddress();
   });
+  // The window's resolved theme, so the window controls drawn over its top bar on
+  // Windows and Linux stay legible on it.
+  ipcMain.on("set-title-bar-theme", (_event, theme: unknown) => {
+    if (theme !== "dark" && theme !== "light") return;
+    titleBarTheme = theme;
+    if (!IS_MAC && mainWindow !== null && !mainWindow.isDestroyed()) {
+      mainWindow.setTitleBarOverlay(titleBarOverlay(theme));
+    }
+  });
   ipcMain.handle("get-dish-address", () => dishAddress());
   ipcMain.handle("set-dish-address", (_event, address: string | null): DishAddress | null => {
     const normalized = address === null ? null : normalizeIpAddress(address);
@@ -680,8 +754,8 @@ function dishAddress(): DishAddress {
 }
 
 function registerExternalLinkHandler(): void {
-  ipcMain.on("open-external", (_event, url: string) => {
-    if (/^(https?:\/\/|mailto:)/.test(url)) {
+  ipcMain.on("open-external", (_event, url: unknown) => {
+    if (typeof url === "string" && /^(https?:\/\/|mailto:)/i.test(url)) {
       void shell.openExternal(url);
     }
   });
@@ -727,7 +801,9 @@ function registerMenuBarThroughputHandler(): void {
   }
   // The open window's live throughput — the same 1s dish reading the dashboard draws.
   // The timestamp marks the renderer as reporting, so the recorder's poll defers.
-  ipcMain.on("report-throughput", (_event, downBps: number, upBps: number) => {
+  ipcMain.on("report-throughput", (_event, downBps: unknown, upBps: unknown) => {
+    // A reading that is not a real rate would paint "NaN" on the readout.
+    if (!isRate(downBps) || !isRate(upBps)) return;
     lastRendererReportMs = Date.now();
     if (!preferences().menuBarThroughput) return;
     latestThroughput = { downBps, upBps, atMs: lastRendererReportMs };
@@ -788,7 +864,7 @@ void app.whenReady().then(async () => {
   if (app.isPackaged) startUpdateChecks();
   createTray();
   // A login-triggered launch stays in the tray (no window), so booting doesn't pop one.
-  if (!app.getLoginItemSettings().wasOpenedAtLogin) createWindow();
+  if (!launchedAtLogin()) createWindow();
 });
 
 // Lives in the tray after its window closes, so collection keeps running; quits only

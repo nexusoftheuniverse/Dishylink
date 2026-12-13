@@ -56,7 +56,9 @@ function CycleBars({ cycle }: { cycle: UsageCycle }) {
       range='month'
       labelWidthPx={16}
       heightPx={150}
-      yAxis={{ max: maxGB, format: (v) => `${Math.round(v)} GB` }}
+      // Read in the same units as the bars' own labels: a light month whose busiest
+      // day is under a gigabyte otherwise labels every tick "0 GB".
+      yAxis={{ max: maxGB, format: formatGB }}
     />
   );
 }

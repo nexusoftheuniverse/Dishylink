@@ -26,6 +26,8 @@ interface Window {
     // Tells main which interface language this window uses, so its tray menu
     // and notifications match.
     setLocale?: (locale: string) => void;
+    // Recolors the window controls main draws over the top bar on Windows and Linux.
+    setTitleBarTheme?: (theme: "dark" | "light") => void;
     signIn: () => Promise<{ ok: boolean; message?: string }>;
     cloud: (request: {
       path: string;

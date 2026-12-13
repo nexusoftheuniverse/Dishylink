@@ -2,6 +2,27 @@
 
 All notable changes to Dishylink are documented here.
 
+## [Unreleased]
+
+### Fixed
+
+- Windows: the app window has minimize, maximize and close buttons again. The
+  hidden title bar meant for macOS left the Windows window with none, and the
+  top bar kept an empty gap on the left where the Mac buttons sit.
+- Windows: starting Dishylink with the computer keeps it in the tray instead of
+  opening the window on every boot, and the tray's "Start at login" tick shows
+  the real setting. An existing login entry is updated automatically.
+- A speed test run while offline no longer fires a stream of failed upload
+  requests for the whole upload phase, and a refused download is reported as a
+  failed test rather than as a speed.
+- Settings are saved crash-safely. A crash or power cut during a save could
+  reset every setting, notifications included.
+- Speeds and durations no longer read "1000 kbps", "60.0 s" or "1 min 60 s" at
+  the edge of a unit; they roll over to the next one.
+- The Starlink data usage chart labels its axis in the same units as its bars,
+  so a light month no longer reads "0 GB" on every line.
+- The desktop app checks every request from its window before acting on it.
+
 ## [1.3.1] - 2026-11-02
 
 ### Fixed

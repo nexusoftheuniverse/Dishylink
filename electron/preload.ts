@@ -34,6 +34,11 @@ contextBridge.exposeInMainWorld("dishlink", {
   setLocale: (locale: string): void => {
     ipcRenderer.send("set-locale", locale);
   },
+  // Windows and Linux draw the system window controls over the top bar; main
+  // recolors them to stay legible on the theme this window resolved to.
+  setTitleBarTheme: (theme: "dark" | "light"): void => {
+    ipcRenderer.send("set-title-bar-theme", theme);
+  },
   selfIdentity: (): Promise<HostNetworkIdentity> => ipcRenderer.invoke("get-self-identity"),
   // The roster entry this machine matched over the LAN, kept by main so the
   // self-pause refusal there still knows this device off that network.

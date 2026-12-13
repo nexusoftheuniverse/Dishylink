@@ -141,7 +141,10 @@ async function measureDownload(
             signal: abortController.signal,
           },
         );
-        const bodyReader = response.body!.getReader();
+        // A refusal (rate limit, captive portal, an error page) is not throughput:
+        // counting its body would report a speed for a test that never ran.
+        if (!response.ok || response.body === null) return;
+        const bodyReader = response.body.getReader();
         for (;;) {
           const chunk = await bodyReader.read();
           if (chunk.done) break;
@@ -165,7 +168,7 @@ async function measureDownload(
 // stream posts chunks back-to-back until the phase stops, and `event.loaded` is
 // summed across them. `loaded` is bytes drained to the socket — with buffers far
 // smaller than the payload, that tracks real upload throughput under backpressure.
-async function measureUpload(
+export async function measureUpload(
   onMbps: (mbps: number) => void,
   signal?: AbortSignal,
 ): Promise<number> {
@@ -191,26 +194,35 @@ async function measureUpload(
   // `loadend` fires on success, error, abort, and timeout, so each chunk always
   // resolves — one failing chunk can't reject the whole test. Bytes actually sent
   // are counted, so an aborted chunk still contributes what it managed to push.
-  const sendChunk = (streamIndex: number): Promise<void> =>
+  // Resolves to whether the stream may go on: a chunk that failed outright
+  // (offline, blocked, refused) ends its stream, as a failed download stream does.
+  // Retrying it would fire a fresh request the instant the last one failed, for
+  // the whole phase — thousands of doomed requests a second while offline.
+  const sendChunk = (streamIndex: number): Promise<boolean> =>
     new Promise((resolve) => {
       const xhr = new XMLHttpRequest();
+      let failed = false;
       inFlight.add(xhr);
       xhr.open("POST", `${CLOUDFLARE}/__up`);
       xhr.timeout = PHASE_MS + 5_000;
       xhr.upload.addEventListener("progress", (event) => {
         inFlightPerStream[streamIndex] = event.loaded;
       });
+      xhr.addEventListener("error", () => (failed = true));
+      xhr.addEventListener("timeout", () => (failed = true));
       xhr.addEventListener("loadend", () => {
         inFlight.delete(xhr);
         sentPerStream[streamIndex] += inFlightPerStream[streamIndex];
         inFlightPerStream[streamIndex] = 0;
-        resolve();
+        resolve(!failed && xhr.status < 400);
       });
       xhr.send(payload);
     });
 
   const uploadStream = async (streamIndex: number) => {
-    while (!phase.shouldStop()) await sendChunk(streamIndex);
+    while (!phase.shouldStop()) {
+      if (!(await sendChunk(streamIndex))) return;
+    }
   };
 
   await Promise.all(Array.from({ length: STREAMS }, (_, index) => uploadStream(index)));
