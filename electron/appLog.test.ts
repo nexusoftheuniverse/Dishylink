@@ -57,27 +57,32 @@ describe("RollingLog", () => {
     expect(readFileSync(path, "utf8")).not.toContain("abc.def.ghi");
   });
 
-  it("counts a message repeated within a minute instead of rewriting it", () => {
+  it("writes a message repeated among others once, then once per ten minutes with a count", () => {
     const path = tempLog();
     let now = 0;
     const log = new RollingLog(path, 1_000_000, () => now);
-    for (let i = 0; i < 5; i += 1) {
-      now += 1_000;
-      log.write("error", "main", "dish unreachable");
+    // Two messages taking turns every ten seconds, as a dish poll and an
+    // unreachable router do.
+    for (let tick = 0; tick < 60; tick += 1) {
+      now = tick * 10_000;
+      log.write("info", "historian", "recorded 91 event(s) from the dish log");
+      log.write("warn", "historian", "router history unreachable: router call budget spent");
     }
-    now += 1_000;
-    log.write("info", "main", "dish back");
     const lines = readFileSync(path, "utf8").trim().split("\n");
-    expect(lines).toHaveLength(3);
-    expect(lines[1]).toContain("(previous message repeated 4 more time(s))");
+    // 0 s: both written. 600 s (tick 60) would be next, outside this run.
+    expect(lines).toHaveLength(2);
+
+    now = 600_000;
+    log.write("warn", "historian", "router history unreachable: router call budget spent");
+    const latest = readFileSync(path, "utf8").trim().split("\n").at(-1);
+    expect(latest).toContain("router call budget spent (also 59 more time(s) since");
   });
 
-  it("writes a repeat again once a minute has passed", () => {
+  it("writes a different message straight away", () => {
     const path = tempLog();
-    let now = 0;
-    const log = new RollingLog(path, 1_000_000, () => now);
+    const log = new RollingLog(path, 1_000_000, () => 0);
     log.write("error", "main", "dish unreachable");
-    now += 61_000;
+    log.write("info", "main", "dish back");
     log.write("error", "main", "dish unreachable");
     expect(readFileSync(path, "utf8").trim().split("\n")).toHaveLength(2);
   });
@@ -85,7 +90,7 @@ describe("RollingLog", () => {
   it("rotates to one older file at its size cap", () => {
     const path = tempLog();
     let now = 0;
-    const log = new RollingLog(path, 200, () => (now += 61_000));
+    const log = new RollingLog(path, 200, () => (now += 601_000));
     for (let i = 0; i < 20; i += 1) log.write("info", "historian", `line ${i} ${"x".repeat(20)}`);
     expect(existsSync(`${path}.1`)).toBe(true);
     expect(existsSync(`${path}.2`)).toBe(false);
@@ -101,7 +106,7 @@ describe("RollingLog", () => {
   it("hands back the newest lines, whole, reaching into the rotated file when short", () => {
     const path = tempLog();
     let now = 0;
-    const log = new RollingLog(path, 300, () => (now += 61_000));
+    const log = new RollingLog(path, 300, () => (now += 601_000));
     for (let i = 0; i < 30; i += 1) log.write("info", "historian", `entry ${i}`);
     const tail = log.tail(500);
     expect(tail.endsWith("entry 29\n")).toBe(true);

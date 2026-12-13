@@ -21,8 +21,15 @@ import { dirname } from "node:path";
 export const MAX_LOG_BYTES = 5 * 1024 * 1024;
 /** Longest single entry kept: one runaway message cannot crowd the rest out. */
 export const MAX_ENTRY_CHARS = 8_000;
-/** An identical message repeated within this long is counted, not rewritten. */
-export const REPEAT_WINDOW_MS = 60_000;
+/**
+ * An identical message seen again within this long is counted rather than written.
+ * Messages from different polls interleave ("dish log …", "router unreachable …",
+ * every ten seconds each), so a repeat is recognised among recent messages, not
+ * only as the line just before.
+ */
+export const REPEAT_WINDOW_MS = 10 * 60_000;
+/** Distinct recent messages remembered for that; the oldest is forgotten first. */
+const MAX_REMEMBERED = 200;
 
 export type LogLevel = "info" | "warn" | "error";
 
@@ -63,9 +70,9 @@ export function describeValue(value: unknown): string {
 }
 
 export class RollingLog {
-  private lastMessage = "";
-  private lastMessageAtMs = 0;
-  private repeats = 0;
+  /** Recently written messages: when each was last written, and how many times it
+   *  has come again since without being written. */
+  private recent = new Map<string, { writtenAtMs: number; suppressed: number }>();
 
   /** `filePath` may be a function: the OS's log folder can only be asked for once
    *  the app has started, and a fault before then still wants writing down. */
@@ -85,20 +92,23 @@ export class RollingLog {
       const cleaned = redact(message).slice(0, MAX_ENTRY_CHARS);
       const key = `${level} ${source} ${cleaned}`;
       const nowMs = this.now();
-      if (key === this.lastMessage && nowMs - this.lastMessageAtMs < REPEAT_WINDOW_MS) {
-        this.repeats += 1;
+      const seen = this.recent.get(key);
+      if (seen && nowMs - seen.writtenAtMs < REPEAT_WINDOW_MS) {
+        seen.suppressed += 1;
         return;
       }
-      if (this.repeats > 0) {
-        this.append(
-          `${this.stamp(nowMs)} [${source}] (previous message repeated ${this.repeats} more time(s))`,
-        );
-      }
-      this.repeats = 0;
-      this.lastMessage = key;
-      this.lastMessageAtMs = nowMs;
       const tag = level === "info" ? "" : ` ${level.toUpperCase()}`;
-      this.append(`${this.stamp(nowMs)}${tag} [${source}] ${cleaned}`);
+      const repeats =
+        seen && seen.suppressed > 0
+          ? ` (also ${seen.suppressed} more time(s) since ${new Date(seen.writtenAtMs).toISOString()})`
+          : "";
+      this.append(`${this.stamp(nowMs)}${tag} [${source}] ${cleaned}${repeats}`);
+      // Re-inserted, so the map's order is oldest-written first.
+      this.recent.delete(key);
+      this.recent.set(key, { writtenAtMs: nowMs, suppressed: 0 });
+      if (this.recent.size > MAX_REMEMBERED) {
+        this.recent.delete(this.recent.keys().next().value as string);
+      }
     } catch {
       // Nowhere to write it is not itself worth bringing the app down for.
     }

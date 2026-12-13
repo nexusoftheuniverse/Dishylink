@@ -22,6 +22,9 @@ All notable changes to Dishylink are documented here.
 - The Starlink data usage chart labels its axis in the same units as its bars,
   so a light month no longer reads "0 GB" on every line.
 - The desktop app checks every request from its window before acting on it.
+- A dish that had been up for more than two days had its old events counted
+  as new and the event log rewritten every ten seconds, for as long as it
+  stayed up. Events older than the log keeps are now left alone.
 
 ### An app log for bug reports
 

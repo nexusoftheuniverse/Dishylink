@@ -67,7 +67,13 @@ export class EventStore {
    */
   upsert(incoming: StoredEvent[]): number {
     let changed = 0;
+    const cutoffMs = Date.now() - RETENTION_MS;
     for (const event of incoming) {
+      // A dish that has been up for days still lists events older than this log
+      // keeps. Taken in, each was dropped again by the flush below and taken in
+      // again on the next poll: the whole stale list counted as new, and the file
+      // rewritten, every ten seconds for as long as the dish stayed up.
+      if (event.startMs < cutoffMs) continue;
       const existing = this.events.get(keyOf(event));
       // A known outage whose duration has grown is the same outage, still running.
       // An entry missing its band-switch details takes them from a later sighting.

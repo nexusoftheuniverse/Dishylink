@@ -42,10 +42,11 @@ describe("EventStore retention", () => {
   });
 
   it("drops events older than 48 hours on the next write", () => {
+    // One saved by an earlier run, now past the window.
+    writeFileSync(file, `${JSON.stringify(event(Date.now() - 50 * HOUR_MS))}\n`);
     const store = new EventStore(file);
     // The prune runs during flush, so it needs a write to trigger it — an old
     // event alone would sit there until something new arrives.
-    store.upsert([event(Date.now() - 50 * HOUR_MS)]);
     store.upsert([event(Date.now(), { cause: "EVENT_REASON_OUTAGE_NO_DOWNLINK" })]);
 
     const remaining = store.all();
@@ -53,6 +54,23 @@ describe("EventStore retention", () => {
     expect(remaining[0].cause).toBe("EVENT_REASON_OUTAGE_NO_DOWNLINK");
     // and the pruned row is gone from disk too, not just memory
     expect(readFileSync(file, "utf8").trim().split("\n")).toHaveLength(1);
+  });
+});
+
+describe("EventStore with a dish that has been up for days", () => {
+  it("does not count, or write, events older than it keeps, poll after poll", () => {
+    const store = new EventStore(file);
+    // A dish up for a week still lists events from days ago alongside today's.
+    const dishLog = [
+      ...Array.from({ length: 91 }, (_, index) => event(Date.now() - (60 + index) * HOUR_MS)),
+      event(Date.now() - HOUR_MS),
+    ];
+    expect(store.upsert(dishLog)).toBe(1);
+    const written = readFileSync(file, "utf8");
+    // Before, each poll re-took the stale 91, flushed them away, and said so.
+    for (let poll = 0; poll < 5; poll += 1) expect(store.upsert(dishLog)).toBe(0);
+    expect(readFileSync(file, "utf8")).toBe(written);
+    expect(store.all()).toHaveLength(1);
   });
 });
 
