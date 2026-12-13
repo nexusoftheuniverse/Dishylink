@@ -194,7 +194,7 @@ A Raspberry Pi 4/5 needs the 64-bit OS and enough RAM for the Vite build
 Recordings, and a pasted starlink.com session, persist in the `historian-data`
 volume — a session survives a restart with no extra mount needed. If
 `com.dishylink.historian` is already running under launchd, stop it first —
-two recorders double the router's 200 ms client poll.
+two recorders double the router's client poll.
 
 Optional, in `compose.yaml`:
 

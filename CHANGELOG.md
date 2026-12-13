@@ -23,6 +23,16 @@ All notable changes to Dishylink are documented here.
   so a light month no longer reads "0 GB" on every line.
 - The desktop app checks every request from its window before acting on it.
 
+### Gentler on the router
+
+- The history recorder asks the router for its device list twice a second
+  instead of five times, which still catches every update to each device's
+  speed.
+- If the router starts answering slowly or stops answering, the recorder backs
+  off, down to once every five seconds, and returns to normal once the router
+  has answered promptly for a while. Each change is written to the recorder's
+  log.
+
 ## [1.3.1] - 2026-11-02
 
 ### Fixed

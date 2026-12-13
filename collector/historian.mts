@@ -89,6 +89,7 @@ import { ThroughputTracker } from "../core/throughputTracker.ts";
 import { usageKey } from "../core/clientUsage.ts";
 import { AlertStore, type AlertEpisode } from "./alertStore.mts";
 import { AlertEngine, type AlertObservation, type AlertTransition } from "../core/alertEngine.ts";
+import { RouterPacer } from "./routerPacer.mts";
 import { ObstructionStore, packCells } from "./obstructionStore.mts";
 
 /**
@@ -169,18 +170,19 @@ try {
 const PORT = Number(process.env.HISTORIAN_PORT ?? 8088);
 const POLL_MS = 5_000;
 /**
- * Faster than the router's ~1005 ms stats refresh, so every counter step is
- * caught as an edge rather than sampled on our clock and aliased. See
- * `src/lib/throughputTracker.ts` for why the edge is what gets measured.
+ * Paces the client-list poll: faster than the router's ~1005 ms stats refresh, so
+ * every counter step is caught as an edge rather than sampled on our clock and
+ * aliased (see `core/throughputTracker.ts` for why the edge is what gets
+ * measured), and slower whenever the router answers slowly or not at all.
  *
- * 200 ms (five polls per step) is the comfortable margin. Watchdog reboots were traced to
- * get_ping, not this poll, and running at full rate is the way to prove the
- * router stays healthy under it. If SOFTWARE_WATCHDOG reboots, drop to
- * 500 ms — two polls per step still catches every edge (one slow reply can
- * land an edge a step late, briefly smearing a per-device reading) at 2 req/s
- * instead of 5, the chattiest thing we send the router.
+ * It runs at 500 ms — two polls per step, which still catches every edge — rather
+ * than the 200 ms this used to run at: 2 requests a second instead of 5, from the
+ * chattiest thing we send a router that has rebooted under ordinary load. See
+ * `routerPacer.mts` for how it backs off and recovers.
  */
-const CLIENTS_POLL_MS = 200;
+const clientsPacer = new RouterPacer((intervalMs, reason) =>
+  console.log(`[historian] router client poll now every ${intervalMs} ms (${reason})`),
+);
 /** Recording cadence. The rates are already exact per refresh interval, so this
  *  sets how densely they are stored, independent of how often they are read. */
 const CLIENTS_RECORD_MS = 1_000;
@@ -789,7 +791,7 @@ async function sendMeterPause(clientKey: string, blocking: boolean, atMs: number
     return;
   }
   const name = meterDeviceName(clientKey);
-  // Stamped before the write, not after it: this is re-scanned every 200 ms, and
+  // Stamped before the write, not after it: this is re-scanned on every client poll, and
   // a device still reporting its old state would be asked for the same write
   // again on every tick until the first one came back.
   meters.noteAttempt(clientKey, blocking ? "pause" : "release", Date.now());
@@ -1372,25 +1374,37 @@ async function radioTempSnapshot(): Promise<{ readings: RadioStatReading[]; atMs
  * history RPC that would have supplied a buffer returns all zeros on this
  * firmware; see the note in src/lib/telemetry.ts.)
  *
- * Polling is decoupled from recording: it runs at 5 Hz to catch the router's
- * counter steps as they happen, while the resulting rates are written to the
- * stores once a second. Recording every poll would quintuple both tiers to store
- * the same per-second numbers five times over.
+ * Polling is decoupled from recording: it runs twice a second (slower while the
+ * router struggles) to catch the router's counter steps as they happen, while the
+ * resulting rates are written to the stores once a second. Recording every poll
+ * would store the same per-second numbers more than once.
  */
 /** Newest rates from the fast poll, waiting to be recorded. */
 let latestClientReadings: ClientReading[] = [];
 // A router that stops answering must not stack a request every poll until the
-// connection budget starves the dish poll — at 200ms this is the poll where
-// overlap would bite first. The guard is `nonOverlapping` at the scheduler,
-// the same one every other poll gets.
+// connection budget starves the dish poll — this is the poll where overlap would
+// bite first. The guard is `nonOverlapping` at the scheduler, the same one every
+// other poll gets, and the pacer slows the poll while the router struggles.
 async function pollClients(): Promise<void> {
+  const startedAtMs = Date.now();
   try {
     const readings = await getClientReadings();
+    clientsPacer.observe({ ok: true, durationMs: Date.now() - startedAtMs });
     if (readings.length > 0) latestClientReadings = readings;
   } catch {
     // router unreachable (or bypass mode) — keep what we have
+    clientsPacer.observe({ ok: false, durationMs: Date.now() - startedAtMs });
   }
   runMeters();
+}
+
+/** Runs the client poll on the pacer's clock: each poll starts one interval after
+ *  the last one started, or straight away if that one took longer. */
+function scheduleClientsPoll(): void {
+  const startedAtMs = Date.now();
+  void pollClientsCycle().finally(() => {
+    setTimeout(scheduleClientsPoll, clientsPacer.delayAfter(Date.now() - startedAtMs));
+  });
 }
 
 /**
@@ -1442,7 +1456,7 @@ function settleDeviceBlocks(): void {
   // An override outlives nothing: once the rules behind it have let go, the next
   // limit this device reaches is enforced as normal.
   meters.settleOverrides();
-  // Cheap scan before asking the host anything: this runs on the 200 ms client
+  // Cheap scan before asking the host anything: this runs on every client
   // poll, and reading the account session decrypts a file off the keychain.
   const owedPause = pausesOwed(rules, meters.pauses(), nowMs, PAUSE_RETRY_MS);
   const owedRelease = releasesOwed(rules, meters.pauses(), nowMs, PAUSE_RETRY_MS);
@@ -2089,8 +2103,7 @@ export function start(): void {
   // recoverable after the fact. Polling is fast enough to catch each counter step
   // as it happens; recording runs at 1 Hz and is what sets chart resolution. One
   // call covers every client.
-  void pollClientsCycle();
-  setInterval(() => void pollClientsCycle(), CLIENTS_POLL_MS);
+  scheduleClientsPoll();
   // Checked every 5 minutes; the store's isDue() keeps the actual dish call hourly.
   void pollObstructionCycle();
   setInterval(() => void pollObstructionCycle(), 300_000);
