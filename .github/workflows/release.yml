@@ -7,6 +7,10 @@ name: Release
 on:
   push:
     tags: ["v*"]
+    # Fork only (see `skip` below): a version bump landing on master releases it,
+    # with no tag needed. Upstream ignores these pushes and keeps releasing by tag.
+    branches: [master]
+    paths: [package.json, .github/workflows/release.yml]
   # "Run workflow" button in the Actions tab — publishes whatever's on the
   # selected branch under package.json's current version, without needing a tag.
   workflow_dispatch:
@@ -22,6 +26,7 @@ jobs:
     runs-on: ubuntu-latest
     outputs:
       tag: ${{ steps.resolve.outputs.tag }}
+      skip: ${{ steps.resolve.outputs.skip }}
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-node@v7
@@ -29,20 +34,36 @@ jobs:
           node-version: 22
       - id: resolve
         name: Resolve the tag and reject one that disagrees with package.json
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="v$(node -p "require('./package.json').version")"
           if [ "$GITHUB_REF_TYPE" = "tag" ] && [ "$GITHUB_REF_NAME" != "$tag" ]; then
             echo "::error::pushed tag $GITHUB_REF_NAME does not match package.json version $tag"
             exit 1
           fi
+          # A push to master releases only on a fork, and only a version not yet
+          # published: package.json also changes for dependency updates.
+          skip=false
+          if [ "$GITHUB_EVENT_NAME" = "push" ] && [ "$GITHUB_REF_TYPE" = "branch" ]; then
+            if [ "${{ github.repository_owner }}" = "DaveyHert" ]; then
+              skip=true
+            elif [ "$(gh release view "$tag" --repo "$GITHUB_REPOSITORY" --json isDraft -q .isDraft 2>/dev/null)" = "false" ]; then
+              echo "$tag is already published; nothing to release."
+              skip=true
+            fi
+          fi
           echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "skip=$skip" >> "$GITHUB_OUTPUT"
       - name: Create the draft release unless it already exists
+        if: steps.resolve.outputs.skip != 'true'
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           tag="${{ steps.resolve.outputs.tag }}"
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
-            || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "$tag" --notes ""
+            || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "$tag" \
+                 --notes "" --target "$GITHUB_SHA"
 
   # Upstream builds every platform and rolls out by hand. A fork (this one is
   # nexusoftheuniverse/dishylink, Windows only) skips macOS and the browser
@@ -50,7 +71,7 @@ jobs:
   # which is what installed copies update from.
   release-mac:
     needs: prepare
-    if: github.repository_owner == 'DaveyHert'
+    if: github.repository_owner == 'DaveyHert' && needs.prepare.outputs.skip != 'true'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -68,6 +89,7 @@ jobs:
 
   release-win:
     needs: prepare
+    if: needs.prepare.outputs.skip != 'true'
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v7
@@ -82,7 +104,7 @@ jobs:
 
   release-extension:
     needs: prepare
-    if: github.repository_owner == 'DaveyHert'
+    if: github.repository_owner == 'DaveyHert' && needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -106,7 +128,7 @@ jobs:
   # start updating. Upstream keeps its manual "Publish release" click.
   publish-release:
     needs: [prepare, release-win]
-    if: github.repository_owner != 'DaveyHert'
+    if: github.repository_owner != 'DaveyHert' && needs.prepare.outputs.skip != 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Publish the release
