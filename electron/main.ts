@@ -56,7 +56,7 @@ import {
   paintThroughputWidget,
   hideThroughputWidget,
 } from "./throughputWidget";
-import { startUpdateChecks, updateState, onUpdateStateChanged } from "./updater";
+import { installUpdate, startUpdateChecks, updateState, onUpdateStateChanged } from "./updater";
 import { allowYoutubeEmbeds } from "./youtubeEmbed";
 import { RollingLog, teeConsole } from "./appLog";
 
@@ -639,7 +639,9 @@ function publishUpdateState(): void {
 
 function registerUpdateHandler(): void {
   ipcMain.handle("get-update-state", () => updateState());
+  ipcMain.on("install-update", () => installUpdate());
   onUpdateStateChanged(publishUpdateState);
+  onUpdateStateChanged(applyReadyUpdate);
 }
 
 /** Record what an attempt proved about the channel, and show it if that changed. */
@@ -648,6 +650,38 @@ function recordDelivery(delivered: boolean): void {
   if (reason === notificationFailureReason) return;
   notificationFailureReason = reason;
   publishNotificationState();
+}
+
+/** How long a downloaded update waits before installing itself while no window is
+ *  open: long enough that someone reopening the app right then is not cut off. */
+const UNATTENDED_INSTALL_DELAY_MS = 60_000;
+let announcedUpdate: string | null = null;
+
+/**
+ * A downloaded update, applied the least disruptive way. With no window open the
+ * app is only a tray icon and a recorder, and nobody is looking: it restarts into
+ * the update a minute later, costing the recorder a few seconds. With the window
+ * open it asks instead, once per version, and the update also installs whenever
+ * the app next quits.
+ */
+function applyReadyUpdate(next: { ready: boolean; version: string | null }): void {
+  if (!next.ready || next.version === null || next.version === announcedUpdate) return;
+  announcedUpdate = next.version;
+  const windowOpen = () =>
+    mainWindow !== null && !mainWindow.isDestroyed() && mainWindow.isVisible();
+  if (!windowOpen()) {
+    setTimeout(() => {
+      if (!windowOpen()) installUpdate();
+    }, UNATTENDED_INSTALL_DELAY_MS);
+    return;
+  }
+  if (!Notification.isSupported()) return;
+  const notification = new Notification({
+    title: t("desktop.updateReadyTitle", { version: next.version }),
+    body: t("desktop.updateReadyBody"),
+  });
+  notification.on("click", () => installUpdate());
+  notification.show();
 }
 
 /** Post one notification and report whether the OS took it. No custom sound: macOS

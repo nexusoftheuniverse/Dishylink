@@ -44,8 +44,13 @@ jobs:
           gh release view "$tag" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1 \
             || gh release create "$tag" --repo "$GITHUB_REPOSITORY" --draft --title "$tag" --notes ""
 
+  # Upstream builds every platform and rolls out by hand. A fork (this one is
+  # nexusoftheuniverse/dishylink, Windows only) skips macOS and the browser
+  # extension, and publishes its release itself once the installer is attached —
+  # which is what installed copies update from.
   release-mac:
     needs: prepare
+    if: github.repository_owner == 'DaveyHert'
     runs-on: macos-latest
     steps:
       - uses: actions/checkout@v7
@@ -77,6 +82,7 @@ jobs:
 
   release-extension:
     needs: prepare
+    if: github.repository_owner == 'DaveyHert'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v7
@@ -94,3 +100,18 @@ jobs:
         run: |
           gh release upload "${{ needs.prepare.outputs.tag }}" .output/dishylink-*.zip \
             --clobber --repo "$GITHUB_REPOSITORY"
+
+  # Fork only: take the draft live once the Windows installer and latest.yml are
+  # on it. electron-updater ignores drafts, so this is the moment installed apps
+  # start updating. Upstream keeps its manual "Publish release" click.
+  publish-release:
+    needs: [prepare, release-win]
+    if: github.repository_owner != 'DaveyHert'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Publish the release
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release edit "${{ needs.prepare.outputs.tag }}" --repo "$GITHUB_REPOSITORY" \
+            --draft=false --latest

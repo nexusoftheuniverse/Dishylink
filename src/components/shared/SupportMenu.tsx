@@ -200,22 +200,28 @@ const SECTIONS: { label: TranslationKey; badge?: TranslationKey; items: MenuEntr
 
 /** Absent in the browser and extension builds, where there is no packaged build
  *  to check a GitHub release against — window.dishlink.updateState is desktop-only. */
-function useUpdateAvailable(): string | null {
-  const [version, setVersion] = useState<string | null>(null);
+function useUpdateAvailable(): { version: string; ready: boolean } | null {
+  const [update, setUpdate] = useState<{ version: string; ready: boolean } | null>(null);
 
   useEffect(() => {
     const host = window.dishlink;
     if (!host) return;
-    host.updateState().then((state) => setVersion(state.available ? state.version : null));
-    return host.onUpdateState((state) => setVersion(state.available ? state.version : null));
+    const apply = (state: { available: boolean; version: string | null; ready?: boolean }) =>
+      setUpdate(
+        state.available && state.version
+          ? { version: state.version, ready: state.ready === true }
+          : null,
+      );
+    host.updateState().then(apply);
+    return host.onUpdateState(apply);
   }, []);
 
-  return version;
+  return update;
 }
-
 export function SupportMenu() {
   const { t } = useTranslation();
-  const updateVersion = useUpdateAvailable();
+  const update = useUpdateAvailable();
+  const updateVersion = update?.version ?? null;
 
   return (
     <Popover>
@@ -261,13 +267,27 @@ export function SupportMenu() {
                 {t("support.updateAvailable")}
                 <span className='size-1 rounded-full bg-red-500 shadow-[0_0_4px_1.5px_rgba(239,68,68,0.85)]' />
               </div>
-              <MenuLink
-                href={SUPPORT_LINKS.downloadPage}
-                icon={DownloadIcon}
-                iconClassName='text-status-good'
-              >
-                {t("support.downloadVersion", { version: updateVersion })}
-              </MenuLink>
+              {update?.ready && window.dishlink?.installUpdate ? (
+                // Downloaded already (Windows): one click restarts into it.
+                <button
+                  type='button'
+                  className={cn(MENU_ITEM, "cursor-pointer border-0 bg-transparent")}
+                  onClick={() => window.dishlink?.installUpdate?.()}
+                >
+                  <span className='size-[15px] flex-none text-status-good'>
+                    <DownloadIcon className='size-full' />
+                  </span>
+                  {t("support.restartToUpdate", { version: updateVersion })}
+                </button>
+              ) : (
+                <MenuLink
+                  href={SUPPORT_LINKS.downloadPage}
+                  icon={DownloadIcon}
+                  iconClassName='text-status-good'
+                >
+                  {t("support.downloadVersion", { version: updateVersion })}
+                </MenuLink>
+              )}
             </div>
           )}
 

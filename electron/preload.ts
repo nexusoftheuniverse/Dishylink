@@ -108,9 +108,13 @@ contextBridge.exposeInMainWorld("dishlink", {
       ipcRenderer.off(NOTIFICATION_STATE_CHANNEL, handler);
     };
   },
-  // Whether a GitHub release newer than this build has been published. Detection
-  // only — nothing here downloads or installs anything; see electron/updater.ts.
+  // Whether a GitHub release newer than this build has been published, and on
+  // Windows whether it has been downloaded and can be installed; see
+  // electron/updater.ts.
   updateState: (): Promise<UpdateState> => ipcRenderer.invoke("get-update-state"),
+  installUpdate: (): void => {
+    ipcRenderer.send("install-update");
+  },
   onUpdateState: (listener: (state: UpdateState) => void): (() => void) => {
     const handler = (_event: unknown, state: UpdateState): void => listener(state);
     ipcRenderer.on(UPDATE_STATE_CHANNEL, handler);

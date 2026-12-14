@@ -23,9 +23,12 @@ directories:
 # clicks "Publish release" on GitHub. electron-updater ignores drafts, so that
 # click is the actual rollout moment. Note this requires the repo to be public:
 # an installed app has no credential to authenticate a private-repo download.
+# Installed apps check this repository's releases for updates. This fork
+# (nexusoftheuniverse/dishylink) publishes its own Windows releases, so its
+# installs update from here rather than from the upstream DaveyHert/dishylink.
 publish:
   provider: github
-  owner: DaveyHert
+  owner: nexusoftheuniverse
   repo: dishylink
   releaseType: draft
 

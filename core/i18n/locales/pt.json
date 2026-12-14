@@ -484,6 +484,7 @@
     "title": "Suporte e mais",
     "updateAvailable": "Atualização disponível",
     "downloadVersion": "Baixar v{{version}}",
+    "restartToUpdate": "Reiniciar para atualizar para v{{version}}",
     "sectionSupport": "Apoiar o desenvolvimento",
     "starRepo": "Dar uma estrela ao projeto no GitHub",
     "githubSponsor": "Tornar-se GitHub Sponsor",
@@ -1534,6 +1535,8 @@
     "daysSpan_many": "{{count}} dias"
   },
   "desktop": {
+    "updateReadyTitle": "Dishylink {{version}} está pronto",
+    "updateReadyBody": "Clique para reiniciar e atualizar agora, ou a atualização será instalada na próxima vez que o Dishylink reiniciar.",
     "windowTitle": "Dishylink — Aplicativo de desktop complementar para Starlink (não oficial)",
     "openApp": "Abrir o Dishylink",
     "notifyMe": "Avisar-me sobre alertas",

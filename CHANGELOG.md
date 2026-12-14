@@ -2,7 +2,16 @@
 
 All notable changes to Dishylink are documented here.
 
-## [Unreleased]
+## [1.3.2] - 2026-12-13
+
+This fork's first release (nexusoftheuniverse/dishylink, Windows).
+
+### Updates itself
+
+- On Windows the app now downloads new versions by itself and installs them:
+  straight away while only the tray icon is open, or when you choose "Restart
+  to update" (or next quit) while you are using it. Updates come from this
+  fork's releases.
 
 ### Fixed
 

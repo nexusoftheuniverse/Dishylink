@@ -72,10 +72,12 @@ interface Window {
     onTrayIconStyle?: (
       listener: (style: "template" | "outline" | "original") => void,
     ) => () => void;
-    // Whether a GitHub release newer than this build has been published.
-    updateState: () => Promise<{ available: boolean; version: string | null }>;
+    // Whether a GitHub release newer than this build has been published, and
+    // (Windows) whether it has been downloaded and can be installed.
+    updateState: () => Promise<{ available: boolean; version: string | null; ready?: boolean }>;
     onUpdateState: (
-      listener: (state: { available: boolean; version: string | null }) => void,
+      listener: (state: { available: boolean; version: string | null; ready?: boolean }) => void,
     ) => () => void;
+    installUpdate?: () => void;
   };
 }
