@@ -2103,10 +2103,21 @@ const DEVICE_SCAN_EVERY_MS = 15 * 60_000;
 /** Held back after start so the first scan does not land on top of startup's own work. */
 const FIRST_DEVICE_SCAN_DELAY_MS = 10_000;
 const deviceIdentities = new DeviceIdentityStore();
+/** How many devices the last summary line reported, so it is written on change only. */
+let identifiedDevicesLogged = -1;
 async function scanDevices(): Promise<void> {
   try {
     const found = await scanLan();
     deviceIdentities.update(found, Date.now());
+    // The one sign in the log that the scan is hearing anything at all.
+    const identified = deviceIdentities.all().length;
+    if (identified !== identifiedDevicesLogged) {
+      identifiedDevicesLogged = identified;
+      console.log(
+        `[historian] device scan: ${identified} device(s) identified` +
+          (found.length > 0 ? ` (${found.length} answered this scan)` : ""),
+      );
+    }
   } catch (error) {
     console.error(`[historian] device scan failed: ${(error as Error).message}`);
   }

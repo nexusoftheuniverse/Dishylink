@@ -64,10 +64,6 @@ import { RollingLog, teeConsole } from "./appLog";
 // fault land in the log file as well as the console (appLog.ts).
 const appLog = new RollingLog(() => join(app.getPath("logs"), "dishylink.log"));
 teeConsole(appLog);
-console.log(
-  `[main] Dishylink ${app.getVersion()} starting on ${process.platform} ${process.arch}` +
-    ` (Electron ${process.versions.electron})`,
-);
 
 const here = dirname(fileURLToPath(import.meta.url));
 const rendererRoot = join(here, "../dist");
@@ -848,6 +844,12 @@ void app.whenReady().then(async () => {
     app.quit();
     return;
   }
+  // Written only by the copy that runs: a second launch, handed to this one, used
+  // to log a start it never made.
+  console.log(
+    `[main] Dishylink ${app.getVersion()} starting on ${process.platform} ${process.arch}` +
+      ` (Electron ${process.versions.electron})`,
+  );
   app.on("second-instance", showWindow);
   // Dev shows Electron's default icon; a packaged build carries its own, so set the
   // dock icon only in dev.

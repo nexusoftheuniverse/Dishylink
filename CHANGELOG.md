@@ -29,6 +29,12 @@ All notable changes to Dishylink are documented here.
   still works and still wins.
 - The event log lines in the app log mention only events seen for the first
   time, not ones still in progress whose duration grew.
+- One slow reply from the router no longer slows the device polling; two in
+  a row still do, and a failed reply still does at once. A Router 4 answers
+  slowly about once a minute and is otherwise quick.
+- The app log says how many devices the network scan has identified, and no
+  longer records a start for a second launch that only handed over to the
+  copy already running.
 - A dish that had been up for more than two days had its old events counted
   as new and the event log rewritten every ten seconds, for as long as it
   stayed up. Events older than the log keeps are now left alone.

@@ -21,14 +21,34 @@ describe("RouterPacer", () => {
     expect(BASE_INTERVAL_MS * 2).toBeLessThanOrEqual(1_005);
   });
 
-  it("backs off one step per failed or slow reply, up to its slowest rate", () => {
+  it("backs off one step per failed reply, up to its slowest rate", () => {
     const pacer = new RouterPacer();
     pacer.observe(failed);
     expect(pacer.intervalMs()).toBe(1_000);
-    pacer.observe({ ok: true, durationMs: 800 });
+    pacer.observe(failed);
     expect(pacer.intervalMs()).toBe(2_000);
     for (let i = 0; i < 10; i += 1) pacer.observe(failed);
     expect(pacer.intervalMs()).toBe(MAX_INTERVAL_MS);
+  });
+
+  it("shrugs off one slow reply among prompt ones, as a Router 4 gives about once a minute", () => {
+    const pacer = new RouterPacer();
+    for (let minute = 0; minute < 10; minute += 1) {
+      for (let i = 0; i < 100; i += 1) pacer.observe(prompt);
+      pacer.observe({ ok: true, durationMs: 807 });
+    }
+    expect(pacer.intervalMs()).toBe(BASE_INTERVAL_MS);
+  });
+
+  it("backs off once slow replies come two in a row", () => {
+    const pacer = new RouterPacer();
+    pacer.observe({ ok: true, durationMs: 764 });
+    expect(pacer.intervalMs()).toBe(500);
+    pacer.observe({ ok: true, durationMs: 850 });
+    expect(pacer.intervalMs()).toBe(1_000);
+    // The count starts again: one more slow reply alone does not step again.
+    pacer.observe({ ok: true, durationMs: 900 });
+    expect(pacer.intervalMs()).toBe(1_000);
   });
 
   it("never backs off past the gap the throughput tracker can still measure across", () => {

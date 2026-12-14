@@ -25,6 +25,13 @@ export const MAX_INTERVAL_MS = INTERVAL_STEPS_MS[INTERVAL_STEPS_MS.length - 1];
  * busy enough that asking again on schedule only adds to it.
  */
 export const SLOW_REPLY_MS = BASE_INTERVAL_MS;
+/**
+ * Slow replies in a row before the pacer backs off for slowness alone. One slow
+ * reply is a hiccup: a Router 4 was seen answering in 0.6–1.1 s about once a
+ * minute (2026-12-13), its normal replies taking milliseconds either side. Two in
+ * a row is the router staying busy. A failed reply still backs off at once.
+ */
+export const SLOW_REPLIES_TO_BACK_OFF = 2;
 /** Prompt replies in a row before the pacer steps one level back toward normal. */
 export const HEALTHY_REPLIES_TO_RECOVER = 20;
 
@@ -36,6 +43,7 @@ export interface PollOutcome {
 export class RouterPacer {
   private step = 0;
   private healthyStreak = 0;
+  private slowStreak = 0;
 
   constructor(private readonly onChange?: (intervalMs: number, reason: string) => void) {}
 
@@ -50,7 +58,16 @@ export class RouterPacer {
   }
 
   observe({ ok, durationMs }: PollOutcome): void {
-    if (!ok || durationMs >= SLOW_REPLY_MS) {
+    const slow = ok && durationMs >= SLOW_REPLY_MS;
+    if (slow) {
+      this.slowStreak += 1;
+      this.healthyStreak = 0;
+      if (this.slowStreak < SLOW_REPLIES_TO_BACK_OFF) return;
+    } else if (ok) {
+      this.slowStreak = 0;
+    }
+    if (!ok || slow) {
+      this.slowStreak = 0;
       this.healthyStreak = 0;
       if (this.step < INTERVAL_STEPS_MS.length - 1) {
         this.step += 1;
